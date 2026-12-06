@@ -150,7 +150,14 @@ document.addEventListener('click', async e => {
   if (!b) return;
 
   if (b.id === 'btn-reset-defaults') {
-    const confirmed = window.confirm('Bạn có chắc chắn muốn khôi phục toàn bộ cấu hình và dữ liệu mẫu nhà hàng về mặc định ban đầu không?');
+    const confirmed = typeof confirmAction === 'function'
+      ? await confirmAction({
+          title: 'Khôi phục mặc định ban đầu',
+          message: 'Bạn có chắc chắn muốn đặt lại toàn bộ cấu hình và khôi phục dữ liệu mẫu nhà hàng về trạng thái sạch ban đầu không?',
+          confirmLabel: 'Đặt lại toàn bộ',
+          tone: 'danger'
+        })
+      : true;
     if (!confirmed) return;
 
     if (typeof resetAllRestaurantData === 'function') {

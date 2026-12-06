@@ -57,7 +57,7 @@ function homePage() {
     `).join('');
   }
 
-  // 4. Render danh sách bàn ăn tương tác trực tiếp
+  // 4. Render danh sách bàn ăn tương tác trực tiếp theo đúng phiên hiện hành
   const filteredTables = homeZoneFilter === 'Tất cả'
     ? tables
     : tables.filter(t => t.zone === homeZoneFilter);
@@ -68,8 +68,9 @@ function homePage() {
   const currentSelectedTable = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
 
   grid.innerHTML = filteredTables.map(t => {
-    const tableOrders = orders.filter(o => o.table === t.id && o.status !== 'cancelled');
-    const activeTableOrders = tableOrders.filter(o => ['new', 'cooking', 'ready'].includes(o.status));
+    const sessionOrders = (typeof getSessionOrders === 'function' ? getSessionOrders(t.id) : orders.filter(o => o.table === t.id))
+      .filter(o => o.status !== 'cancelled');
+    const activeTableOrders = sessionOrders.filter(o => ['new', 'cooking', 'ready'].includes(o.status));
     const pendingPayment = payments.find(p => p.table_code === t.id && p.status === 'pending');
     const isCleaning = t.status === 'cleaning';
     const isSelected = t.id === currentSelectedTable;
@@ -77,8 +78,8 @@ function homePage() {
     let orderInfo = 'Chưa có đơn trong phiên';
     if (pendingPayment) {
       orderInfo = `Chờ thanh toán · ${money(pendingPayment.amount)}`;
-    } else if (tableOrders.length > 0) {
-      orderInfo = `${tableOrders.length} lần gọi (${activeTableOrders.length} đang xử lý)`;
+    } else if (sessionOrders.length > 0 && t.status === 'occupied') {
+      orderInfo = `${sessionOrders.length} lần gọi (${activeTableOrders.length} đang xử lý)`;
     }
 
     return `
@@ -99,7 +100,7 @@ function homePage() {
                  ${t.status === 'occupied' ? 'Mở thực đơn bàn' : 'Quét QR / Ngồi bàn này'}
                </button>`
           }
-          ${tableOrders.length > 0 && !isCleaning
+          ${sessionOrders.length > 0 && t.status === 'occupied' && !isCleaning
             ? `<button type="button" class="button small quiet" data-track-table="${escapeHtml(t.id)}">Theo dõi đơn</button>`
             : ''
           }

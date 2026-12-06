@@ -18,7 +18,6 @@ function kitchenDetailPage() {
     return;
   }
 
-  // Nếu truy cập từ Sidebar không có ?id=, tự động chọn đơn ưu tiên / đang nấu đầu tiên
   let o = orders.find(order => String(order.id) === currentSelectedOrderId);
   if (!o) {
     const activeOrders = orders.filter(x => !['served', 'cancelled'].includes(x.status));
@@ -45,14 +44,12 @@ function kitchenDetailPage() {
       `Chi tiết ${escapeHtml(o.id)}${o.priority ? ' · ⚡ ĐƠN ƯU TIÊN' : ''}`,
       `Bàn ${escapeHtml(o.table)} · ${(o.items || []).reduce((s, x) => s + Number(x.qty || 1), 0)} phần món`,
       `Gửi lúc ${escapeHtml(createdTimeLabel)} · Đã hoàn thành ${doneCount}/${totalGroups} nhóm món.`,
-      `<div class="head-actions">
-        <label class="compact-field">Chọn nhanh đơn
-          <select id="kitchen-order-switcher" aria-label="Chuyển đổi đơn chế biến">
-            ${orderSwitcherOptions}
-          </select>
-        </label>
-        <a class="button quiet" href="kitchen-board.html">Về bảng bếp</a>
-      </div>`
+      `<label class="compact-field">Chọn nhanh đơn
+        <select id="kitchen-order-switcher" aria-label="Chuyển đổi đơn chế biến">
+          ${orderSwitcherOptions}
+        </select>
+      </label>
+      <a class="button quiet" href="kitchen-board.html">Về bảng bếp</a>`
     )}
     <div class="detail-layout">
       <section class="surface">
@@ -117,7 +114,6 @@ document.addEventListener('change', e => {
     return;
   }
 
-  // Lưu trạng thái tích hoàn thành từng món theo thời gian thực
   if (e.target.dataset.prepItemIndex !== undefined) {
     const orderId = e.target.dataset.prepOrder;
     const itemIdx = Number(e.target.dataset.prepItemIndex);

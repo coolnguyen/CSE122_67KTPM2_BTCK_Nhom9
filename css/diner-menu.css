@@ -382,3 +382,132 @@
     display: block;
   }
 }
+
+/* Smart Sticky Cart Bar & Inline Card Quantity Stepper */
+body.has-floating-cart {
+  padding-block-end: 86px;
+}
+
+.dish-card.in-cart {
+  border-color: var(--leaf);
+}
+
+.dish-cart-badge {
+  position: absolute;
+  z-index: 2;
+  inset: auto auto 10px 10px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--leaf);
+  color: #ffffff;
+  font-size: .65rem;
+  font-weight: 800;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .18);
+}
+
+.card-qty-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px;
+  border: 1px solid var(--leaf);
+  border-radius: 999px;
+  background: var(--blue-soft);
+}
+
+.card-qty-stepper span {
+  min-width: 18px;
+  text-align: center;
+  font-size: .78rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.qty-step-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--leaf);
+  color: #ffffff;
+  font-size: .95rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.floating-cart-bar {
+  position: fixed;
+  z-index: 45;
+  inset: auto max(16px, calc((100vw - 1180px) / 2)) 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 18px;
+  border: 1px solid var(--leaf);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 20px 48px rgba(16, 42, 43, .22);
+}
+
+.floating-cart-bar[hidden] {
+  display: none !important;
+}
+
+.floating-cart-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.floating-cart-info > div {
+  display: grid;
+  gap: 1px;
+}
+
+.floating-cart-info strong {
+  font-size: .88rem;
+  color: var(--ink);
+}
+
+.floating-cart-info small {
+  font-size: .7rem;
+}
+
+.floating-cart-badge {
+  display: inline-grid;
+  place-items: center;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: var(--lime);
+  color: var(--ink);
+  font-size: .76rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .floating-cart-badge {
+  color: #e6efee;
+}
+
+@media (max-width: 640px) {
+  .floating-cart-bar {
+    inset: auto 10px 10px;
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .floating-cart-info small {
+    display: none;
+  }
+
+  .floating-cart-bar .button {
+    padding: 9px 12px;
+    font-size: .74rem;
+    white-space: nowrap;
+  }
+}

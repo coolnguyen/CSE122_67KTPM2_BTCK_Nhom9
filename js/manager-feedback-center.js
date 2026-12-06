@@ -15,14 +15,18 @@ const DEFAULT_FEEDBACK = [
   { id: 'f07', table: 'B03', rating: 3, text: 'Giờ cao điểm phục vụ lên món hơi chậm, mong quán cải thiện tốc độ ra món.', theme: 'Thời gian chờ', status: 'new' }
 ];
 
+let themeAiTimer = null;
+
 function getFeedbackList() {
-  let feedback = getStore('feedback', null);
-  if (!Array.isArray(feedback) || feedback.length === 0) {
-    feedback = (Array.isArray(appData.feedback) && appData.feedback.length > 0) ? appData.feedback : DEFAULT_FEEDBACK;
-    setStore('feedback', feedback, true);
-    if (appData) appData.feedback = feedback;
+  const feedback = getStore('feedback', null);
+  const seeded = localStorage.getItem('menumind:seeded') === '1';
+  if (Array.isArray(feedback) && (feedback.length > 0 || seeded)) {
+    return feedback;
   }
-  return feedback;
+  const initial = (Array.isArray(appData.feedback) && appData.feedback.length > 0) ? appData.feedback : DEFAULT_FEEDBACK;
+  setStore('feedback', initial, true);
+  if (appData) appData.feedback = initial;
+  return initial;
 }
 
 function feedbackPage() {
@@ -90,6 +94,11 @@ function feedbackPage() {
 }
 
 function runThemeAI(form) {
+  if (themeAiTimer) {
+    clearTimeout(themeAiTimer);
+    themeAiTimer = null;
+  }
+
   const allFeedback = getFeedbackList();
   const fd = new FormData(form);
   const source = String(fd.get('source') || 'all');
@@ -134,8 +143,8 @@ function runThemeAI(form) {
     </div>
   `;
 
-  setTimeout(() => {
-    // Tính toán tỷ lệ chủ đề thực tế từ danh sách feedback
+  themeAiTimer = setTimeout(() => {
+    themeAiTimer = null;
     const counts = {};
     targetFeedback.forEach(item => {
       const t = item.theme || 'Dịch vụ chung';
@@ -225,16 +234,21 @@ document.addEventListener('click', e => {
     const textarea = document.querySelector('#ai-theme-copy');
     if (textarea) {
       textarea.focus();
-      textarea.select();
+      textarea.select?.();
       toast('Bạn có thể chỉnh sửa trực tiếp nội dung đề xuất', 'info');
     }
   }
 
   if (action === 'rerun-theme') {
-    document.querySelector('#theme-form')?.requestSubmit();
+    const form = document.querySelector('#theme-form');
+    if (form) runThemeAI(form);
   }
 
   if (action === 'reject-ai') {
+    if (themeAiTimer) {
+      clearTimeout(themeAiTimer);
+      themeAiTimer = null;
+    }
     const res = document.querySelector('#theme-result');
     if (res) {
       res.innerHTML = emptyState('Đã hủy bỏ đề xuất', 'Bạn có thể thay đổi mục tiêu phân tích để AI gợi ý lại.');
@@ -261,7 +275,7 @@ document.addEventListener('click', e => {
       if (starsEl) starsEl.textContent = '★'.repeat(rating) + '☆'.repeat(5 - rating);
       if (textEl) textEl.textContent = `“${item.text || ''}”`;
       messageInput.value = item.reply || '';
-      dialog.showModal();
+      openDialogSafe(dialog);
     }
   }
 });
@@ -293,8 +307,7 @@ document.addEventListener('submit', e => {
       if (appData) appData.feedback = feedback;
 
       feedbackPage();
-      const dialog = document.querySelector('#reply-dialog');
-      if (dialog) dialog.close();
+      closeDialogSafe(document.querySelector('#reply-dialog'));
       toast(`Đã gửi phản hồi thành công tới Bàn ${item.table}!`);
     }
   }

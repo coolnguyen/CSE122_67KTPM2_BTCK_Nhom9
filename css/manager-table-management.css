@@ -178,22 +178,24 @@
 }
 
 @media print {
-  body>*:not(#qr-session-dialog),
-  #qr-session-dialog .dialog-head button,
-  #qr-session-dialog label,
-  #qr-session-dialog .dialog-actions {
+  body:not(.print-receipt)>*:not(#qr-session-dialog),
+  body:not(.print-receipt) #qr-session-dialog .dialog-head button,
+  body:not(.print-receipt) #qr-session-dialog label,
+  body:not(.print-receipt) #qr-session-dialog .dialog-actions {
     display: none !important;
   }
 
-  #qr-session-dialog {
-    display: block;
-    position: static;
+  body:not(.print-receipt) #qr-session-dialog {
+    display: block !important;
+    position: static !important;
+    max-height: none !important;
+    overflow: visible !important;
     width: 100%;
     border: 0;
     box-shadow: none;
   }
 
-  #qr-session-dialog::backdrop {
+  body:not(.print-receipt) #qr-session-dialog::backdrop {
     display: none;
   }
 }

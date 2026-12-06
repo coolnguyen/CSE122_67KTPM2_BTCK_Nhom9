@@ -22,17 +22,18 @@ function tableGrid(tables) {
   const payments = getStore('payments', appData.payments || []);
 
   return tables.map(t => {
-    const activeOrders = orders.filter(o => o.table === t.id && ['new', 'cooking', 'ready'].includes(o.status));
-    const totalTableOrders = orders.filter(o => o.table === t.id && o.status !== 'cancelled');
+    const sessionOrders = (typeof getSessionOrders === 'function' ? getSessionOrders(t.id) : orders.filter(o => o.table === t.id))
+      .filter(o => o.status !== 'cancelled');
+    const activeOrders = sessionOrders.filter(o => ['new', 'cooking', 'ready'].includes(o.status));
     const pendingPayment = payments.find(p => p.table_code === t.id && p.status === 'pending');
 
     let activityLine = `${escapeHtml(t.zone)} · ${t.seats} chỗ`;
     if (pendingPayment) {
       activityLine += ` · 💳 Chờ thu ${money(pendingPayment.amount)}`;
-    } else if (activeOrders.length > 0) {
+    } else if (activeOrders.length > 0 && t.status === 'occupied') {
       activityLine += ` · 🍳 ${activeOrders.length} đơn đang chế biến`;
-    } else if (totalTableOrders.length > 0 && t.status === 'occupied') {
-      activityLine += ` · ✓ Đã phục vụ ${totalTableOrders.length} đơn`;
+    } else if (sessionOrders.length > 0 && t.status === 'occupied') {
+      activityLine += ` · ✓ Đã phục vụ ${sessionOrders.length} đơn`;
     }
 
     return `
@@ -59,7 +60,7 @@ function tableGrid(tables) {
   }).join('');
 }
 
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
 
@@ -81,46 +82,63 @@ document.addEventListener('click', e => {
     b.disabled = true;
     b.textContent = 'Đang tạo...';
     if (typeof createQrSession === 'function') {
-      createQrSession(tableId)
-        .then(qr => {
-          adminTablesPage();
-          showQrDialog(qr.table_code, qr.token, qr.expires_at);
-          toast(`Đã cấp phiên QR mới cho Bàn ${tableId}`);
-        })
-        .catch(error => toast(error.message || 'Không thể tạo QR', 'error'))
-        .finally(() => {
-          b.disabled = false;
-          b.textContent = 'Cấp QR mới';
-        });
+      try {
+        const qr = await createQrSession(tableId);
+        adminTablesPage();
+        showQrDialog(qr.table_code, qr.token, qr.expires_at);
+        toast(`Đã cấp phiên QR mới cho Bàn ${tableId}`);
+      } catch (error) {
+        toast(error.message || 'Không thể tạo QR', 'error');
+      } finally {
+        b.disabled = false;
+        b.textContent = 'Cấp QR mới';
+      }
     }
+    return;
   }
 
   if (b.dataset.closeQr) {
     const tableId = b.dataset.closeQr;
-    if (!window.confirm(`Kết thúc lượt dùng Bàn ${tableId} và chuyển sang trạng thái Đang dọn?`)) return;
+    const confirmed = typeof confirmAction === 'function'
+      ? await confirmAction({
+          title: `Kết thúc lượt Bàn ${tableId}`,
+          message: `Đóng phiên QR hiện tại của Bàn ${tableId} và chuyển sang trạng thái Đang dọn bàn?`,
+          confirmLabel: 'Kết thúc lượt',
+          tone: 'danger'
+        })
+      : true;
+    if (!confirmed) return;
+
     b.disabled = true;
     if (typeof closeQrSession === 'function') {
-      closeQrSession(tableId)
-        .then(() => {
-          adminTablesPage();
-          toast(`Đã kết thúc lượt dùng Bàn ${tableId} → Chuyển sang Đang dọn`);
-        })
-        .catch(error => {
-          b.disabled = false;
-          toast(error.message || 'Không thể đóng phiên', 'error');
-        });
+      try {
+        await closeQrSession(tableId);
+        adminTablesPage();
+        toast(`Đã kết thúc lượt dùng Bàn ${tableId} → Chuyển sang Đang dọn`);
+      } catch (error) {
+        b.disabled = false;
+        toast(error.message || 'Không thể đóng phiên', 'error');
+      }
     }
+    return;
   }
 
   if (b.dataset.copyQr !== undefined) {
     const input = document.querySelector('#qr-order-url');
     if (input) {
-      navigator.clipboard?.writeText(input.value || '')
-        .then(() => toast('Đã chép liên kết QR vào bộ nhớ tạm'))
-        .catch(() => {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(input.value || '');
+        } else {
           input.select();
-          toast('Đã chọn liên kết QR để sao chép');
-        });
+          document.execCommand?.('copy');
+        }
+        toast('Đã chép liên kết QR vào bộ nhớ tạm');
+      } catch {
+        input.select();
+        document.execCommand?.('copy');
+        toast('Đã chọn liên kết QR để sao chép');
+      }
     }
   }
 });
@@ -169,7 +187,7 @@ document.addEventListener('submit', async e => {
     tables.push(table);
     appData.tables = tables;
     setStore('tables', tables);
-    document.querySelector('#table-dialog')?.close();
+    closeDialogSafe(document.querySelector('#table-dialog'));
     adminTablesPage();
     f.reset();
     toast(`Đã tạo bàn ${id} (${table.zone} · ${table.seats} chỗ)`);

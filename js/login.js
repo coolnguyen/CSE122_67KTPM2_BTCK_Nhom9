@@ -30,7 +30,6 @@ async function performLogin(email, password, button, feedback) {
   let session = null;
   let staff = null;
 
-  // Kiểm tra danh bạ nhân sự cục bộ trước để đảm bảo trạng thái kích hoạt/vô hiệu hóa mới nhất
   const localRecord = getMockStaff(email);
   if (localRecord && localRecord.status === 'inactive') {
     if (button) {
@@ -90,13 +89,13 @@ async function performLogin(email, password, button, feedback) {
 
     toast(`Đăng nhập thành công: ${staff.name} (${statusLabel(staff.role) || staff.role})`);
 
-    const next = new URLSearchParams(location.search).get('next');
+    const rawNext = new URLSearchParams(location.search).get('next');
+    const safeDestination = typeof sanitizeNextPage === 'function'
+      ? sanitizeNextPage(rawNext, staff.role)
+      : roleHome(staff.role);
+
     setTimeout(() => {
-      if (next && next !== 'login.html') {
-        location.href = next;
-      } else {
-        location.href = roleHome(staff.role);
-      }
+      location.href = safeDestination;
     }, 300);
   }
 }
@@ -108,8 +107,10 @@ function loginPage() {
     feedback.className = 'form-feedback current-session-badge';
     feedback.innerHTML = `
       <span>Đang đăng nhập: <strong>${escapeHtml(current.staff.name)}</strong> (${statusLabel(current.staff.role)})</span>
-      <a class="button small primary" href="${roleHome(current.staff.role)}" style="margin-left: 8px;">Vào khu vực làm việc</a>
-      <button type="button" class="button small quiet" id="btn-logout" style="margin-left: 6px;">Đăng xuất</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <a class="button small primary" href="${roleHome(current.staff.role)}">Vào khu vực làm việc</a>
+        <button type="button" class="button small quiet" id="btn-logout">Đăng xuất</button>
+      </div>
     `;
   }
 }

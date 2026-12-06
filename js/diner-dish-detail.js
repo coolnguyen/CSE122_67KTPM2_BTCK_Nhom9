@@ -12,6 +12,12 @@ function estimateNutrition(item) {
   return { cal: '~540 kcal', protein: '34 g' };
 }
 
+function clampDishQty(val) {
+  const parsed = Number.parseInt(val, 10);
+  if (Number.isNaN(parsed) || parsed < 1) return 1;
+  return Math.min(10, parsed);
+}
+
 function dishDetailPage() {
   const menuItems = getStore('menuItems', appData.menuItems || []);
   const id = new URLSearchParams(location.search).get('id') || 'm01';
@@ -55,7 +61,8 @@ function dishDetailPage() {
   if (price) price.textContent = money(i.price);
   if (menuIdInput) menuIdInput.value = i.id;
 
-  const currentQty = Math.max(1, Number(qtyInput?.value || 1));
+  const currentQty = clampDishQty(qtyInput?.value || 1);
+  if (qtyInput) qtyInput.value = String(currentQty);
   if (total) total.textContent = money(i.price * currentQty);
   if (form) form.dataset.price = i.price;
 
@@ -79,7 +86,7 @@ document.addEventListener('click', e => {
   if (b.dataset.step) {
     const q = document.querySelector('#dish-qty');
     if (q) {
-      q.value = Math.min(10, Math.max(1, +q.value + +b.dataset.step));
+      q.value = String(clampDishQty((+q.value || 1) + +b.dataset.step));
       q.dispatchEvent(new Event('input', { bubbles: true }));
     }
   }
@@ -89,8 +96,24 @@ document.addEventListener('input', e => {
   if (e.target.id === 'dish-qty') {
     const form = document.querySelector('#dish-form');
     const totalEl = document.querySelector('#dish-total');
+    const clamped = clampDishQty(e.target.value);
+    if (String(e.target.value).trim() !== '' && (+e.target.value > 10 || +e.target.value < 1)) {
+      e.target.value = String(clamped);
+    }
     if (form && totalEl) {
-      totalEl.textContent = money(+form.dataset.price * Math.max(1, +e.target.value));
+      totalEl.textContent = money(+form.dataset.price * clamped);
+    }
+  }
+});
+
+document.addEventListener('change', e => {
+  if (e.target.id === 'dish-qty') {
+    const clamped = clampDishQty(e.target.value);
+    e.target.value = String(clamped);
+    const form = document.querySelector('#dish-form');
+    const totalEl = document.querySelector('#dish-total');
+    if (form && totalEl) {
+      totalEl.textContent = money(+form.dataset.price * clamped);
     }
   }
 });
@@ -101,6 +124,7 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const fd = new FormData(f);
   const menuId = String(fd.get('menuId') || '');
+  const qty = clampDishQty(fd.get('qty'));
   const button = f.querySelector('button[type="submit"]');
   const menuItems = getStore('menuItems', appData.menuItems || []);
 
@@ -109,7 +133,7 @@ document.addEventListener('submit', e => {
     return;
   }
   if (typeof addToCart === 'function') {
-    if (!addToCart(menuId, +fd.get('qty'), String(fd.get('note') || ''))) return;
+    if (!addToCart(menuId, qty, String(fd.get('note') || ''))) return;
   }
   if (button) {
     button.disabled = true;

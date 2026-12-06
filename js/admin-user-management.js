@@ -5,7 +5,7 @@
  * ============================================================================
  */
 
-function debounce(fn, delay = 300) {
+function debounce(fn, delay = 220) {
   let timer;
   return function (...args) {
     clearTimeout(timer);
@@ -71,16 +71,17 @@ function renderUserTableRows(staffList) {
 }
 
 function applyFilters() {
-  const query = (document.querySelector('#user-search')?.value || '').trim().toLowerCase();
+  const query = (document.querySelector('#user-search')?.value || '').trim();
   const roleFilter = document.querySelector('#user-role-filter')?.value || 'all';
   const statusFilter = document.querySelector('#user-status-filter')?.value || 'all';
 
   const allStaff = staffDirectory();
 
   const filtered = allStaff.filter(user => {
-    const name = String(user.name || '').toLowerCase();
-    const email = String(user.email || '').toLowerCase();
-    const matchesQuery = !query || name.includes(query) || email.includes(query);
+    const searchable = `${user.name || ''} ${user.email || ''} ${roleDisplayName(user.role)} ${user.shift || ''}`;
+    const matchesQuery = typeof matchesSearchText === 'function'
+      ? matchesSearchText(searchable, query)
+      : (!query || searchable.toLowerCase().includes(query.toLowerCase()));
     const matchesRole = roleFilter === 'all' || user.role === roleFilter;
     const matchesStatus = statusFilter === 'all' || (user.status || 'active') === statusFilter;
     return matchesQuery && matchesRole && matchesStatus;
@@ -130,7 +131,7 @@ function adminUsersPage() {
 
 const debouncedSearch = debounce(() => {
   applyFilters();
-}, 300);
+}, 220);
 
 document.addEventListener('input', e => {
   if (e.target.id === 'user-search') {
@@ -253,7 +254,7 @@ document.addEventListener('submit', async e => {
     setStore('staff', allStaff);
     if (appData) appData.staff = allStaff;
 
-    document.querySelector('#user-dialog')?.close();
+    closeDialogSafe(document.querySelector('#user-dialog'));
     f.reset();
     applyFilters();
     toast(`Đã thêm nhân viên ${name} (${roleDisplayName(role)}) — có thể đăng nhập ngay!`);

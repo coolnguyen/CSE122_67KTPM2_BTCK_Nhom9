@@ -10,7 +10,8 @@ function orderCard(o) {
     : o.createdAt;
   const liveWait = getOrderWait(o);
   const threshold = typeof getAlertThreshold === 'function' ? getAlertThreshold() : 15;
-  const isLate = liveWait >= threshold && !done;
+  const alertsOn = typeof isLateAlertEnabled === 'function' ? isLateAlertEnabled() : true;
+  const isLate = alertsOn && liveWait >= threshold && !done;
   const menuItems = getStore('menuItems', appData.menuItems || []);
   const doneItemsCount = (o.items || []).filter(x => x.done).length;
   const totalItemsGroup = (o.items || []).length;
@@ -83,23 +84,22 @@ function kitchenBoardPageV2() {
         'Hàng đợi trực tiếp · Thời gian thực',
         'Bảng điều phối bếp',
         'Đơn ưu tiên và chờ lâu được đẩy lên đầu. Mọi thao tác đồng bộ tức thì sang màn hình Thực khách.',
-        `<div class="head-actions">
-          <label class="compact-field">Trạng thái
-            <select id="kitchen-status-filter">
-              <option value="all" ${statusFilter === 'all' ? 'selected' : ''}>Tất cả đang nấu (${activeAll.length})</option>
-              <option value="new" ${statusFilter === 'new' ? 'selected' : ''}>Mới nhận (${orders.filter(o => o.status === 'new').length})</option>
-              <option value="cooking" ${statusFilter === 'cooking' ? 'selected' : ''}>Đang nấu (${orders.filter(o => o.status === 'cooking').length})</option>
-              <option value="ready" ${statusFilter === 'ready' ? 'selected' : ''}>Chờ phục vụ (${orders.filter(o => o.status === 'ready').length})</option>
-            </select>
-          </label>
-          <label class="compact-field">Hiển thị
-            <select id="kitchen-limit">
-              <option value="3" ${limit === '3' ? 'selected' : ''}>3 đơn</option>
-              <option value="6" ${limit === '6' ? 'selected' : ''}>6 đơn</option>
-              <option value="all" ${limit === 'all' ? 'selected' : ''}>Tất cả</option>
-            </select>
-          </label>
-        </div>`
+        `<label class="compact-field">Trạng thái
+          <select id="kitchen-status-filter">
+            <option value="all" ${statusFilter === 'all' ? 'selected' : ''}>Tất cả đang nấu (${activeAll.length})</option>
+            <option value="new" ${statusFilter === 'new' ? 'selected' : ''}>Mới nhận (${orders.filter(o => o.status === 'new').length})</option>
+            <option value="cooking" ${statusFilter === 'cooking' ? 'selected' : ''}>Đang nấu (${orders.filter(o => o.status === 'cooking').length})</option>
+            <option value="ready" ${statusFilter === 'ready' ? 'selected' : ''}>Chờ phục vụ (${orders.filter(o => o.status === 'ready').length})</option>
+          </select>
+        </label>
+        <label class="compact-field">Hiển thị
+          <select id="kitchen-limit">
+            <option value="3" ${limit === '3' ? 'selected' : ''}>3 đơn</option>
+            <option value="6" ${limit === '6' ? 'selected' : ''}>6 đơn</option>
+            <option value="all" ${limit === 'all' ? 'selected' : ''}>Tất cả</option>
+          </select>
+        </label>
+        <button type="button" class="button quiet" data-action="refresh-board">↻ Làm mới</button>`
       )}
       <section class="metric-strip">
         <div><span>Chưa thực hiện</span><strong>${orders.filter(o => o.status === 'new').length}</strong></div>
@@ -136,6 +136,14 @@ function kitchenBoardPageV2() {
 document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
+
+  if (b.dataset.action === 'refresh-board') {
+    b.disabled = true;
+    refreshAppDataFromStorage();
+    kitchenBoardPageV2();
+    toast('Đã đồng bộ hàng đợi bếp mới nhất');
+    return;
+  }
 
   if (b.dataset.togglePriority) {
     const orders = getStore('orders', appData.orders || []);

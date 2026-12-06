@@ -64,7 +64,6 @@ const BASE_SALES_DATA = {
 
 let currentPeriod = 'this-week';
 
-// Tính toán doanh số phát sinh trực tiếp từ các đơn hàng & thanh toán trong hệ thống
 function getLiveSessionDelta() {
   const orders = getStore('orders', appData.orders || []);
   const validOrders = orders.filter(o => o.status !== 'cancelled');
@@ -78,18 +77,23 @@ function getLiveSessionDelta() {
   return { liveRevenue, liveOrdersCount, avgWait };
 }
 
-function formatMillions(vnd) {
-  return (vnd / 1000000).toFixed(1).replace('.', ',');
-}
-
 function buildPeriodSnapshot(periodKey) {
   const base = BASE_SALES_DATA[periodKey] || BASE_SALES_DATA['this-week'];
   const { liveRevenue, liveOrdersCount, avgWait } = getLiveSessionDelta();
   const isLivePeriod = periodKey === 'this-week' || periodKey === 'this-month';
+  const currency = typeof getActiveCurrency === 'function' ? getActiveCurrency() : 'VND';
 
   const totalRev = base.baseRevenueVnd + (isLivePeriod ? liveRevenue : 0);
   const totalOrd = base.baseOrders + (isLivePeriod ? liveOrdersCount : 0);
-  const aovK = Math.round(totalRev / Math.max(1, totalOrd) / 1000);
+  const aovVnd = totalRev / Math.max(1, totalOrd);
+
+  const revMetric = typeof formatCompactMoney === 'function'
+    ? formatCompactMoney(totalRev)
+    : { main: (totalRev / 1000000).toFixed(1).replace('.', ','), unit: ' tr' };
+
+  const aovMetric = typeof formatAovMetric === 'function'
+    ? formatAovMetric(aovVnd)
+    : { main: String(Math.round(aovVnd / 1000)), unit: 'k' };
 
   const days = base.days.map(d => {
     const rev = d.rev + (d.isLiveToday ? liveRevenue : 0);
@@ -98,26 +102,36 @@ function buildPeriodSnapshot(periodKey) {
   });
 
   const maxRev = Math.max(...days.map(d => d.rev), 1);
-  const chartDays = days.map(d => ({
-    day: d.day,
-    date: d.date,
-    rev: d.rev,
-    orders: d.orders,
-    val: `${(d.rev / 1000000).toFixed(1)}tr`,
-    height: `${Math.max(12, Math.round((d.rev / maxRev) * 96))}%`
-  }));
+  const chartDays = days.map(d => {
+    const barLabel = typeof formatCompactMoney === 'function'
+      ? formatCompactMoney(d.rev).inline
+      : `${(d.rev / 1000000).toFixed(1)}tr`;
+    return {
+      day: d.day,
+      date: d.date,
+      rev: d.rev,
+      orders: d.orders,
+      val: barLabel,
+      height: `${Math.max(12, Math.round((d.rev / maxRev) * 96))}%`
+    };
+  });
 
+  const csvHeader = currency === 'USD'
+    ? 'Giai đoạn,Ngày,Doanh thu (USD),Doanh thu gốc (VND),Số đơn'
+    : 'Giai đoạn,Ngày,Doanh thu (VND),Số đơn';
   const csvRows = [
-    'Giai đoạn,Ngày,Doanh thu (VND),Số đơn',
-    ...chartDays.map(d => `${d.day},${d.date},${d.rev},${d.orders}`)
+    csvHeader,
+    ...chartDays.map(d => currency === 'USD'
+      ? `${d.day},${d.date},${(d.rev / 25000).toFixed(2)},${d.rev},${d.orders}`
+      : `${d.day},${d.date},${d.rev},${d.orders}`)
   ].join('\n');
 
   return {
     label: base.label,
     kicker: base.kicker,
-    revenueStr: formatMillions(totalRev),
+    revMetric,
     ordersStr: totalOrd.toLocaleString('vi-VN'),
-    aovStr: String(aovK),
+    aovMetric,
     waitStr: String(isLivePeriod ? avgWait : 15),
     revenueTrend: base.revenueTrend,
     ordersTrend: base.ordersTrend,
@@ -142,7 +156,7 @@ function renderSalesDashboard(periodKey = currentPeriod) {
   const waitTrend = document.querySelector('#metric-wait-trend');
   const kickerEl = document.querySelector('#chart-kicker');
 
-  if (revEl) revEl.innerHTML = `${snap.revenueStr}<small> tr</small>`;
+  if (revEl) revEl.innerHTML = `${escapeHtml(snap.revMetric.main)}${snap.revMetric.unit ? `<small>${escapeHtml(snap.revMetric.unit)}</small>` : ''}`;
   if (revTrend) {
     revTrend.textContent = snap.revenueTrend;
     revTrend.className = 'trend-up';
@@ -152,7 +166,7 @@ function renderSalesDashboard(periodKey = currentPeriod) {
     ordersTrend.textContent = snap.ordersTrend;
     ordersTrend.className = 'trend-up';
   }
-  if (aovEl) aovEl.innerHTML = `${snap.aovStr}<small>k</small>`;
+  if (aovEl) aovEl.innerHTML = `${escapeHtml(snap.aovMetric.main)}${snap.aovMetric.unit ? `<small>${escapeHtml(snap.aovMetric.unit)}</small>` : ''}`;
   if (aovTrend) {
     aovTrend.textContent = snap.aovTrend;
     aovTrend.className = 'trend-up';
@@ -166,10 +180,11 @@ function renderSalesDashboard(periodKey = currentPeriod) {
 
   const chartEl = document.querySelector('#sales-chart');
   if (chartEl) {
+    chartEl.style.gridTemplateColumns = `repeat(${snap.chartDays.length}, 1fr)`;
     chartEl.innerHTML = snap.chartDays.map(d => `
       <div>
-        <span style="height: ${d.height}">
-          ${d.val ? `<b>${d.val}</b>` : ''}
+        <span style="height: ${d.height}" title="${escapeHtml(d.date)}: ${money(d.rev)} (${d.orders} đơn)">
+          ${d.val ? `<b>${escapeHtml(d.val)}</b>` : ''}
         </span>
         <small>${escapeHtml(d.day)}</small>
       </div>

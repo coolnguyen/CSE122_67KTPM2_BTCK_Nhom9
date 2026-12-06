@@ -608,10 +608,25 @@ dialog::backdrop {
 }
 
 .high-contrast {
-  --paper: #eef1e9;
-  --ink: #466261;
-  --leaf: #005b4a;
-  --line: #94a39a;
+  --paper: #eef2ec;
+  --surface: #ffffff;
+  --ink: #061617;
+  --ink-2: #0d2627;
+  --muted: #2d4443;
+  --leaf: #005a48;
+  --leaf-dark: #003f32;
+  --line: #5b7068;
+}
+
+[data-theme="dark"].high-contrast {
+  --paper: #070e0e;
+  --surface: #0f1b1c;
+  --ink: #ffffff;
+  --ink-2: #eef6f5;
+  --muted: #c5d8d6;
+  --leaf: #33b89c;
+  --leaf-dark: #24967e;
+  --line: #587879;
 }
 
 @keyframes spin {
@@ -898,4 +913,186 @@ dialog::backdrop {
 [data-theme="dark"] input::placeholder,
 [data-theme="dark"] textarea::placeholder {
   color: #728785;
+}
+
+/* ==========================================================================
+   Upgraded UI Components: Live Badges, Confirm & Receipt Modals, Dark Polish
+   ========================================================================== */
+
+.side-nav a .nav-item-label {
+  font-style: normal;
+  flex: 1;
+}
+
+.nav-live-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding-inline: 6px;
+  border-radius: 999px;
+  background: var(--blue-soft);
+  color: var(--leaf);
+  font-size: .68rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.nav-live-badge[hidden] {
+  display: none !important;
+}
+
+.nav-live-badge.warn {
+  background: var(--citrus-soft);
+  color: #9a5b08;
+}
+
+.nav-live-badge.danger {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.side-nav a.active .nav-live-badge {
+  background: rgba(255, 255, 255, .22);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .nav-live-badge.warn {
+  color: #fbbf24;
+}
+
+[data-theme="dark"] .nav-live-badge.danger {
+  color: #fca5a5;
+}
+
+.confirm-dialog {
+  width: min(460px, calc(100% - 28px));
+}
+
+.receipt-dialog {
+  width: min(560px, calc(100% - 24px));
+}
+
+.receipt-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.receipt-meta div:first-child {
+  display: grid;
+  gap: 3px;
+}
+
+.receipt-table th,
+.receipt-table td {
+  padding: 10px 8px;
+  font-size: .8rem;
+}
+
+.receipt-totals {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.receipt-totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: .84rem;
+}
+
+.receipt-totals dt {
+  color: var(--muted);
+}
+
+.receipt-totals dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.receipt-totals .grand {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.receipt-totals .grand dt,
+.receipt-totals .grand dd {
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.editable-ai-box {
+  padding: 8px 10px;
+  border: 1px dashed var(--leaf);
+  border-radius: 6px;
+  background: var(--paper);
+  outline: none;
+}
+
+[data-theme="dark"] .danger-zone {
+  background: rgba(223, 88, 76, .08);
+  border-color: rgba(223, 88, 76, .32);
+}
+
+[data-theme="dark"] .order-note {
+  background: rgba(243, 170, 66, .12);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .order-lock-notice {
+  background: rgba(223, 88, 76, .14);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .order-lock-notice strong {
+  color: #fca5a5;
+}
+
+[data-theme="dark"] .dish-visual small,
+[data-theme="dark"] .detail-visual > div {
+  background: rgba(15, 24, 24, .88);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .stepper button,
+[data-theme="dark"] .image-upload-preview {
+  background: #111e1f;
+  color: var(--ink);
+}
+
+@media print {
+  body.print-receipt > *:not(#receipt-dialog) {
+    display: none !important;
+  }
+
+  body.print-receipt #receipt-dialog {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body.print-receipt #receipt-dialog .dialog-head button,
+  body.print-receipt #receipt-dialog .receipt-actions {
+    display: none !important;
+  }
+
+  body.print-receipt #receipt-dialog::backdrop {
+    display: none !important;
+  }
 }

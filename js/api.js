@@ -77,18 +77,22 @@ const api = {
 
   createOrder(orderData) {
     const orders = this.getOrders();
+    const tableCode = String(orderData.table || 'A01').trim().toUpperCase();
+    const sessions = typeof getLocalSessions === 'function' ? getLocalSessions() : {};
+    const activeSession = sessions[tableCode] || (typeof ensureTableSession === 'function' ? ensureTableSession(tableCode, false) : null);
     const items = Array.isArray(orderData.items) ? orderData.items : [];
     const subtotal = orderData.subtotal || items.reduce((sum, x) => sum + (Number(x.unitPrice) || 0) * (Number(x.qty) || 1), 0);
     const serviceFee = orderData.serviceFee ?? Math.round(subtotal * 0.05);
     const total = orderData.total || (subtotal + serviceFee);
     const newOrder = {
       id: orderData.id || `MM-${Math.floor(1000 + Math.random() * 9000)}`,
-      table: String(orderData.table || 'A01').toUpperCase(),
+      table: tableCode,
+      diningSessionId: orderData.diningSessionId || activeSession?.id || null,
       items,
       subtotal,
       serviceFee,
       total,
-      note: orderData.note ? escapeHTML(orderData.note) : '',
+      note: orderData.note ? String(orderData.note).trim() : '',
       status: 'new',
       priority: Boolean(orderData.priority),
       wait: 0,
@@ -137,9 +141,9 @@ const api = {
     const feedbackList = this.getFeedback();
     const newFeedback = {
       id: `f-${Date.now().toString(36)}`,
-      table: feedbackData.table || 'A01',
+      table: String(feedbackData.table || 'A01').trim().toUpperCase(),
       rating: Number(feedbackData.rating) || 5,
-      text: escapeHTML(feedbackData.text || ''),
+      text: String(feedbackData.text || '').trim(),
       theme: feedbackData.theme || (typeof classifyFeedbackTheme === 'function' ? classifyFeedbackTheme(feedbackData.text, feedbackData.rating) : 'Dịch vụ chung'),
       status: 'new',
       createdAt: new Date().toISOString()
@@ -164,7 +168,7 @@ const api = {
     } finally {
       if (loadedData) {
         ['menuItems', 'orders', 'tables', 'feedback', 'staff', 'payments'].forEach(key => {
-          if (!localStorage.getItem(`${API_STORAGE_PREFIX}${key}`)) {
+          if (localStorage.getItem(`${API_STORAGE_PREFIX}${key}`) === null) {
             this.set(key, loadedData[key] || []);
           }
         });

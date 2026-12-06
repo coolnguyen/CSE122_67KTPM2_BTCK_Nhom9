@@ -3,11 +3,13 @@
 // ==========================================================================
 
 let thresholdInitialized = false;
+let loadAiTimer = null;
 
 function kitchenAlertsPage() {
   const allOrders = getStore('orders', appData.orders || []);
   const activeOrders = allOrders.filter(o => ['new', 'cooking', 'ready'].includes(o.status));
   const thresholdSelect = document.querySelector('#alert-threshold');
+  const alertsOn = typeof isLateAlertEnabled === 'function' ? isLateAlertEnabled() : true;
 
   if (thresholdSelect && !thresholdInitialized) {
     const defaultThreshold = typeof getAlertThreshold === 'function' ? getAlertThreshold() : 15;
@@ -22,14 +24,21 @@ function kitchenAlertsPage() {
   }
 
   const threshold = +(thresholdSelect?.value || (typeof getAlertThreshold === 'function' ? getAlertThreshold() : 15));
-  const lateOrders = activeOrders.filter(o => getOrderWait(o) >= threshold);
+  const lateOrders = alertsOn ? activeOrders.filter(o => getOrderWait(o) >= threshold) : [];
 
   const title = document.querySelector('#alert-summary-title');
   const list = document.querySelector('#alert-list');
-  if (title) title.textContent = `${lateOrders.length} đơn vượt ngưỡng (${threshold} phút)`;
-  if (list) list.innerHTML = renderAlerts(activeOrders, threshold);
+  if (title) {
+    title.textContent = alertsOn
+      ? `${lateOrders.length} đơn vượt ngưỡng (${threshold} phút)`
+      : 'Cảnh báo trễ đang tạm tắt trong Cài đặt';
+  }
+  if (list) {
+    list.innerHTML = alertsOn
+      ? renderAlerts(activeOrders, threshold)
+      : emptyState('Cảnh báo đơn chờ lâu đang tạm tắt', 'Quản trị viên đã tắt thông báo đơn trễ trong Cài đặt hệ thống. Bạn vẫn có thể chạy dự báo tải bếp ở khung bên phải.');
+  }
 
-  // Tự động cập nhật số đơn và nhân sự thực tế vào form AI-2 nếu người dùng chưa sửa
   const loadForm = document.querySelector('#load-form');
   if (loadForm && !loadForm.dataset.userEdited) {
     const ordersInput = loadForm.querySelector('input[name="orders"]');
@@ -67,6 +76,11 @@ function renderAlerts(orders, threshold) {
 }
 
 function runLoadAI(form) {
+  if (loadAiTimer) {
+    clearTimeout(loadAiTimer);
+    loadAiTimer = null;
+  }
+
   const fd = new FormData(form);
   const n = Math.max(1, +fd.get('orders') || 1);
   const s = Math.max(1, +fd.get('staff') || 1);
@@ -95,7 +109,8 @@ function runLoadAI(form) {
   }
 
   el.innerHTML = `<div class="ai-loading"><span></span><p>Đang phân tích nhịp bếp &amp; thời gian chuẩn bị món...</p></div>`;
-  setTimeout(() => {
+  loadAiTimer = setTimeout(() => {
+    loadAiTimer = null;
     const mins = Math.round(7 + (n / s) * 3.5 + complexDishesCount * 1.2);
     const loadPct = Math.min(98, Math.round((n / (s * 6)) * 100));
     const confidence = Math.max(72, Math.min(96, 95 - Math.round(n / s * 2)));
@@ -144,6 +159,7 @@ document.addEventListener('click', e => {
     setStore('orders', orders);
     toast(o.priority ? `Đã ưu tiên đơn ${o.id} (Bàn ${o.table})` : `Đã bỏ ưu tiên đơn ${o.id}`);
     kitchenAlertsPage();
+    return;
   }
 
   const action = b.dataset.action;
@@ -160,25 +176,31 @@ document.addEventListener('click', e => {
     if (prioritizedCount > 0) setStore('orders', orders);
     setStore('aiDecision', {
       type: action,
-      content: document.querySelector('#ai-load-copy')?.innerText || '',
+      content: document.querySelector('#ai-load-copy')?.textContent?.trim() || '',
       savedAt: new Date().toISOString()
     });
     kitchenAlertsPage();
     toast(`Đã áp dụng kế hoạch AI và tự động gắn cờ ưu tiên ${prioritizedCount} đơn trễ!`);
   }
   if (action === 'edit-ai') {
-    const p = b.closest('.ai-answer')?.querySelector('p[id], textarea');
+    const p = b.closest('.ai-answer')?.querySelector('#ai-load-copy');
     if (p) {
       p.contentEditable = 'true';
+      p.classList.add('editable-ai-box');
       p.focus();
       toast('Bạn có thể sửa nội dung kế hoạch điều phối trước khi áp dụng', 'info');
     }
   }
   if (action === 'rerun-load') {
-    document.querySelector('#load-form')?.requestSubmit();
+    const form = document.querySelector('#load-form');
+    if (form) runLoadAI(form);
   }
   if (action === 'reject-ai') {
-    const res = b.closest('.ai-result');
+    if (loadAiTimer) {
+      clearTimeout(loadAiTimer);
+      loadAiTimer = null;
+    }
+    const res = b.closest('.ai-result') || document.querySelector('#load-result');
     if (res) res.innerHTML = emptyState('Đã từ chối gợi ý', 'Bạn có thể điều chỉnh thông số đầu vào và thử lại.');
   }
 });

@@ -51,16 +51,17 @@ function renderMenuTableRows(items) {
 }
 
 function applyMenuFilters() {
-  const query = (document.querySelector('#manager-menu-search')?.value || '').trim().toLowerCase();
+  const query = (document.querySelector('#manager-menu-search')?.value || '').trim();
   const categoryFilter = document.querySelector('#manager-menu-category-filter')?.value || 'all';
   const statusFilter = document.querySelector('#manager-menu-status-filter')?.value || 'all';
 
   const allItems = getMenuItems();
 
   const filtered = allItems.filter(item => {
-    const name = String(item.name || '').toLowerCase();
-    const category = String(item.category || '').toLowerCase();
-    const matchesQuery = !query || name.includes(query) || category.includes(query);
+    const searchable = `${item.name || ''} ${item.category || ''} ${item.description || ''} ${(item.tags || []).join(' ')}`;
+    const matchesQuery = typeof matchesSearchText === 'function'
+      ? matchesSearchText(searchable, query)
+      : (!query || searchable.toLowerCase().includes(query.toLowerCase()));
     const matchesCategory = categoryFilter === 'all' || item.category === categoryFilter;
     const matchesStatus = statusFilter === 'all' || (statusFilter === 'available' ? item.available : !item.available);
     return matchesQuery && matchesCategory && matchesStatus;
@@ -144,12 +145,12 @@ function openDishModal(dish = null) {
     if (editIdInput) editIdInput.value = '';
   }
 
-  dialog.showModal();
+  openDialogSafe(dialog);
 }
 
 const debouncedMenuSearch = debounce(() => {
   applyMenuFilters();
-}, 300);
+}, 220);
 
 document.addEventListener('input', e => {
   if (e.target.id === 'manager-menu-search') {
@@ -183,6 +184,7 @@ document.addEventListener('change', e => {
       return;
     }
     try {
+      if (typeof validateMenuImage === 'function') validateMenuImage(file);
       if (image.dataset.objectUrl) URL.revokeObjectURL(image.dataset.objectUrl);
       const objectUrl = URL.createObjectURL(file);
       image.dataset.objectUrl = objectUrl;
@@ -190,9 +192,10 @@ document.addEventListener('change', e => {
       const caption = preview.querySelector('figcaption');
       if (caption) caption.textContent = `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`;
       preview.hidden = false;
-    } catch {
+    } catch (err) {
       e.target.value = '';
       preview.hidden = true;
+      toast(err.message || 'Tệp ảnh không hợp lệ', 'error');
     }
   }
 });
@@ -304,7 +307,7 @@ document.addEventListener('submit', async e => {
 
     let imagePath = existingItem?.image || 'assets/images/menu/m01.jpg';
     if (file && file.size > 0 && typeof uploadMenuImage === 'function') {
-      const uploaded = await uploadMenuImage(file, id).catch(() => null);
+      const uploaded = await uploadMenuImage(file, id);
       if (uploaded?.publicUrl) imagePath = uploaded.publicUrl;
       else if (typeof uploaded === 'string' && uploaded) imagePath = uploaded;
     }
@@ -344,7 +347,7 @@ document.addEventListener('submit', async e => {
     setStore('menuItems', items);
     appData.menuItems = items;
 
-    document.querySelector('#dish-dialog')?.close();
+    closeDialogSafe(document.querySelector('#dish-dialog'));
     f.reset();
     const preview = document.querySelector('#dish-image-preview');
     if (preview) preview.hidden = true;

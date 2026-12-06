@@ -7,9 +7,12 @@ const PAGE = document.body.dataset.page || 'home';
 const pageTitle = document.body.dataset.title || 'MenuMind';
 
 const fallbackData = {"menuItems": [{"id": "m01", "name": "Cá hồi áp chảo sốt chanh", "category": "Món chính", "price": 189000, "time": 18, "spicy": 0, "vegetarian": false, "available": true, "rating": 4.9, "orders": 128, "emoji": "🐟", "image": "assets/images/menu/m01.jpg", "description": "Cá hồi áp chảo da giòn, sốt chanh bơ, rau xanh và khoai nghiền.", "tags": ["giàu đạm", "bán chạy"]}, {"id": "m02", "name": "Sườn bò nướng sốt tiêu", "category": "Món chính", "price": 219000, "time": 20, "spicy": 1, "vegetarian": false, "available": true, "rating": 4.8, "orders": 102, "emoji": "🥩", "image": "assets/images/menu/m02.jpg", "description": "Sườn bò nướng mềm, sốt tiêu đen, cà chua và rau củ theo mùa.", "tags": ["đậm vị", "bán chạy"]}, {"id": "m03", "name": "Salad vườn sốt chanh", "category": "Khai vị", "price": 89000, "time": 9, "spicy": 0, "vegetarian": true, "available": true, "rating": 4.7, "orders": 88, "emoji": "🥗", "image": "assets/images/menu/m03.jpg", "description": "Xà lách non, cà chua bi, bánh mì giòn và sốt chanh mật ong.", "tags": ["tươi mát", "ít calo"]}, {"id": "m04", "name": "Salad ngũ sắc hạt điều", "category": "Món chay", "price": 99000, "time": 10, "spicy": 0, "vegetarian": true, "available": true, "rating": 4.8, "orders": 76, "emoji": "🥗", "image": "assets/images/menu/m04.jpg", "description": "Rau xanh, bơ, đậu gà, củ quả giòn và sốt mè rang nhà làm.", "tags": ["thuần chay", "nhiều chất xơ"]}, {"id": "m05", "name": "Mì xào tôm kiểu Thái", "category": "Món chính", "price": 139000, "time": 14, "spicy": 1, "vegetarian": false, "available": true, "rating": 4.7, "orders": 94, "emoji": "🍜", "image": "assets/images/menu/m05.jpg", "description": "Mì xào dai mềm, tôm tươi, giá hẹ và sốt me chua ngọt.", "tags": ["hải sản", "hơi cay"]}, {"id": "m06", "name": "Cà ri gà kem dừa", "category": "Món chính", "price": 149000, "time": 17, "spicy": 2, "vegetarian": false, "available": true, "rating": 4.6, "orders": 61, "emoji": "🍛", "image": "assets/images/menu/m06.jpg", "description": "Gà mềm nấu cà ri, nước cốt dừa, khoai củ và gia vị ấm.", "tags": ["thơm béo", "cay vừa"]}, {"id": "m07", "name": "Brownie kem vani", "category": "Tráng miệng", "price": 69000, "time": 7, "spicy": 0, "vegetarian": true, "available": true, "rating": 4.9, "orders": 143, "emoji": "🍨", "image": "assets/images/menu/m07.jpg", "description": "Brownie chocolate ấm dùng cùng kem vani và sốt caramel.", "tags": ["ngọt dịu", "dùng nóng"]}, {"id": "m08", "name": "Trà đào cam sả", "category": "Đồ uống", "price": 49000, "time": 4, "spicy": 0, "vegetarian": true, "available": true, "rating": 4.6, "orders": 112, "emoji": "🍹", "image": "assets/images/menu/m08.jpg", "description": "Trà đen, đào miếng, cam vàng và sả tươi, phục vụ lạnh.", "tags": ["không cồn", "thanh mát"]}, {"id": "m09", "name": "Bánh xếp rau củ chiên giòn", "category": "Khai vị", "price": 79000, "time": 9, "spicy": 1, "vegetarian": true, "available": true, "rating": 4.6, "orders": 67, "emoji": "🥟", "image": "assets/images/menu/m09.jpg", "description": "Bánh xếp nhân rau củ, vỏ giòn nhẹ, dùng cùng sốt me cay.", "tags": ["món chay", "giòn ngon"]}, {"id": "m10", "name": "Mì xào nấm rau củ", "category": "Món chay", "price": 109000, "time": 12, "spicy": 1, "vegetarian": true, "available": true, "rating": 4.7, "orders": 81, "emoji": "🍝", "image": "assets/images/menu/m10.jpg", "description": "Mì trứng xào nấm, cải thìa và rau củ với nước tương ít mặn.", "tags": ["món chay", "nhanh"]}, {"id": "m11", "name": "Cơm chiên Dương Châu", "category": "Món chính", "price": 119000, "time": 12, "spicy": 0, "vegetarian": false, "available": true, "rating": 4.8, "orders": 136, "emoji": "🍚", "image": "assets/images/menu/m11.jpg", "description": "Cơm chiên tơi hạt cùng tôm, trứng, rau củ và hành lá.", "tags": ["phổ biến", "không cay"]}, {"id": "m12", "name": "Sushi cá hồi cuộn bơ", "category": "Món chính", "price": 169000, "time": 16, "spicy": 0, "vegetarian": false, "available": true, "rating": 4.9, "orders": 97, "emoji": "🍣", "image": "assets/images/menu/m12.jpg", "description": "Cá hồi tươi, bơ, cơm giấm và rong biển, dùng cùng gừng hồng.", "tags": ["hải sản", "tươi sống"]}, {"id": "m13", "name": "Pizza gà nướng nấm", "category": "Món chính", "price": 179000, "time": 19, "spicy": 0, "vegetarian": false, "available": true, "rating": 4.7, "orders": 79, "emoji": "🍕", "image": "assets/images/menu/m13.jpg", "description": "Đế bánh mỏng giòn, gà nướng, nấm, hành tím và phô mai mozzarella.", "tags": ["chia sẻ", "phô mai"]}, {"id": "m14", "name": "Spaghetti hải sản", "category": "Món chính", "price": 159000, "time": 17, "spicy": 1, "vegetarian": false, "available": true, "rating": 4.8, "orders": 91, "emoji": "🍝", "image": "assets/images/menu/m14.jpg", "description": "Mì Ý sốt cà chua, tôm, mực, cà chua bi và thảo mộc.", "tags": ["hải sản", "kiểu Ý"]}, {"id": "m15", "name": "Cơm gạo lứt ức gà", "category": "Món chính", "price": 129000, "time": 14, "spicy": 0, "vegetarian": false, "available": true, "rating": 4.6, "orders": 64, "emoji": "🥙", "image": "assets/images/menu/m15.jpg", "description": "Gạo lứt, ức gà nướng, cà chua, rau xanh và sốt sữa chua.", "tags": ["eat clean", "giàu đạm"]}, {"id": "m16", "name": "Bánh mì bơ trứng lòng đào", "category": "Bữa sáng", "price": 79000, "time": 8, "spicy": 0, "vegetarian": true, "available": true, "rating": 4.7, "orders": 73, "emoji": "🍳", "image": "assets/images/menu/m16.jpg", "description": "Bánh mì nướng, bơ nghiền, trứng lòng đào và xà lách non.", "tags": ["bữa sáng", "nhanh"]}, {"id": "m17", "name": "Pancake dâu việt quất", "category": "Tráng miệng", "price": 79000, "time": 10, "spicy": 0, "vegetarian": true, "available": true, "rating": 4.8, "orders": 105, "emoji": "🥞", "image": "assets/images/menu/m17.jpg", "description": "Pancake mềm, dâu tươi, việt quất, chuối và mật ong.", "tags": ["trái cây", "ngọt dịu"]}, {"id": "m18", "name": "Cà phê latte", "category": "Đồ uống", "price": 45000, "time": 5, "spicy": 0, "vegetarian": true, "available": true, "rating": 4.8, "orders": 151, "emoji": "☕", "image": "assets/images/menu/m18.jpg", "description": "Espresso rang vừa hòa cùng sữa tươi đánh nóng mịn.", "tags": ["cà phê", "phục vụ nóng"]}, {"id": "m19", "name": "Mocktail chanh dây", "category": "Đồ uống", "price": 59000, "time": 5, "spicy": 0, "vegetarian": true, "available": true, "rating": 4.5, "orders": 58, "emoji": "🍸", "image": "assets/images/menu/m19.jpg", "description": "Chanh dây, cam, soda và syrup thảo mộc, hoàn toàn không cồn.", "tags": ["không cồn", "chua ngọt"]}, {"id": "m20", "name": "Bánh kem phúc bồn tử", "category": "Tráng miệng", "price": 75000, "time": 6, "spicy": 0, "vegetarian": true, "available": true, "rating": 4.8, "orders": 86, "emoji": "🍰", "image": "assets/images/menu/m20.jpg", "description": "Cốt bánh vani mềm, kem sữa nhẹ và phúc bồn tử tươi.", "tags": ["trái cây", "bán chạy"]}, {"id": "m21", "name": "Salad đậu hũ sốt mè", "category": "Món chay", "price": 109000, "time": 11, "spicy": 0, "vegetarian": true, "available": true, "rating": 4.7, "orders": 69, "emoji": "🥗", "image": "assets/images/menu/m21.jpg", "description": "Đậu hũ áp chảo, bắp, bơ, bắp cải tím và sốt mè rang.", "tags": ["thuần chay", "giàu đạm"]}, {"id": "m22", "name": "Ravioli nấm sốt kem", "category": "Món chay", "price": 139000, "time": 15, "spicy": 0, "vegetarian": true, "available": true, "rating": 4.6, "orders": 43, "emoji": "🍝", "image": "assets/images/menu/m22.jpg", "description": "Pasta nhân nấm, sốt kem thảo mộc và phô mai parmesan.", "tags": ["kiểu Ý", "thơm béo"]}, {"id": "m23", "name": "Soda dâu chanh", "category": "Đồ uống", "price": 49000, "time": 4, "spicy": 0, "vegetarian": true, "available": true, "rating": 4.7, "orders": 93, "emoji": "🥤", "image": "assets/images/menu/m23.jpg", "description": "Dâu tươi, chanh xanh, bạc hà và soda mát lạnh.", "tags": ["không cồn", "trái cây"]}, {"id": "m24", "name": "Salad phô mai rau củ", "category": "Khai vị", "price": 119000, "time": 11, "spicy": 0, "vegetarian": true, "available": true, "rating": 4.7, "orders": 74, "emoji": "🥗", "image": "assets/images/menu/m24.jpg", "description": "Xà lách romaine, dưa leo, phô mai, cà chua và sốt thảo mộc.", "tags": ["món chay", "tươi mát"]}], "orders": [{"id": "MM-2410", "table": "B04", "createdAt": "18:42", "status": "new", "priority": false, "wait": 6, "subtotal": 367000, "serviceFee": 18350, "total": 385350, "items": [{"menuId": "m03", "qty": 1, "unitPrice": 89000, "done": false}, {"menuId": "m05", "qty": 2, "unitPrice": 139000, "done": false}], "note": "Một phần mì không hành"}, {"id": "MM-2409", "table": "A02", "createdAt": "18:35", "status": "cooking", "priority": true, "wait": 13, "subtotal": 516000, "serviceFee": 25800, "total": 541800, "items": [{"menuId": "m01", "qty": 2, "unitPrice": 189000, "done": true}, {"menuId": "m07", "qty": 2, "unitPrice": 69000, "done": false}], "note": "Cá hồi chín vừa"}, {"id": "MM-2408", "table": "C01", "createdAt": "18:31", "status": "cooking", "priority": false, "wait": 17, "subtotal": 318000, "serviceFee": 15900, "total": 333900, "items": [{"menuId": "m02", "qty": 1, "unitPrice": 219000, "done": false}, {"menuId": "m04", "qty": 1, "unitPrice": 99000, "done": true}], "note": "Dị ứng đậu phộng"}, {"id": "MM-2407", "table": "A06", "createdAt": "18:24", "status": "ready", "priority": true, "wait": 23, "subtotal": 417000, "serviceFee": 20850, "total": 437850, "items": [{"menuId": "m05", "qty": 3, "unitPrice": 139000, "done": true}], "note": "Mang món cùng lúc"}, {"id": "MM-2406", "table": "B02", "createdAt": "18:18", "status": "served", "priority": false, "wait": 26, "subtotal": 367000, "serviceFee": 18350, "total": 385350, "items": [{"menuId": "m06", "qty": 2, "unitPrice": 149000, "done": true}, {"menuId": "m07", "qty": 1, "unitPrice": 69000, "done": true}], "note": ""}, {"id": "MM-2405", "table": "S01", "createdAt": "18:08", "status": "cancelled", "priority": false, "wait": 8, "subtotal": 219000, "serviceFee": 10950, "total": 229950, "items": [{"menuId": "m02", "qty": 1, "unitPrice": 219000, "done": false}], "note": "Khách đổi lịch"}], "tables": [{"id": "A01", "zone": "Cửa sổ", "seats": 2, "status": "available"}, {"id": "A02", "zone": "Cửa sổ", "seats": 4, "status": "occupied"}, {"id": "A03", "zone": "Cửa sổ", "seats": 4, "status": "reserved"}, {"id": "A04", "zone": "Cửa sổ", "seats": 2, "status": "available"}, {"id": "A05", "zone": "Cửa sổ", "seats": 6, "status": "cleaning"}, {"id": "A06", "zone": "Cửa sổ", "seats": 4, "status": "occupied"}, {"id": "B01", "zone": "Vườn", "seats": 4, "status": "available"}, {"id": "B02", "zone": "Vườn", "seats": 6, "status": "occupied"}, {"id": "B03", "zone": "Vườn", "seats": 2, "status": "available"}, {"id": "B04", "zone": "Vườn", "seats": 4, "status": "occupied"}, {"id": "C01", "zone": "Riêng", "seats": 8, "status": "occupied"}, {"id": "S01", "zone": "Quầy", "seats": 1, "status": "available"}], "feedback": [{"id": "f01", "table": "A02", "rating": 5, "text": "Cá hồi áp chảo rất tươi và ngon, nhân viên phục vụ tận tình chu đáo.", "theme": "Hương vị món", "status": "new", "createdAt": "2026-10-27T11:20:00Z"}, {"id": "f02", "table": "C01", "rating": 3, "text": "Món ăn ngon vừa miệng nhưng khung giờ tối chờ món chính hơi lâu (khoảng 25 phút).", "theme": "Thời gian chờ", "status": "new", "createdAt": "2026-10-27T11:45:00Z"}, {"id": "f03", "table": "B02", "rating": 5, "text": "Không gian sân vườn thoáng đãng, các món chay phong phú và thanh đạm.", "theme": "Không gian", "status": "replied", "reply": "MenuMind xin chân thành cảm ơn quý khách! Rất vui vì quý khách đã có trải nghiệm thư thái tại sân vườn nhà hàng.", "repliedAt": "2026-10-26T20:15:00Z", "createdAt": "2026-10-26T19:50:00Z"}, {"id": "f04", "table": "A06", "rating": 4, "text": "Mì xào hải sản đậm đà, tôm tươi nhưng hơi cay so với khẩu vị trẻ nhỏ.", "theme": "Khẩu vị", "status": "new", "createdAt": "2026-10-27T12:10:00Z"}, {"id": "f05", "table": "B04", "rating": 2, "text": "Bàn ngoài vườn phải nhắc nhân viên 2 lần mới có thêm nước lọc và khăn lạnh.", "theme": "Thái độ phục vụ", "status": "new", "createdAt": "2026-10-27T12:30:00Z"}, {"id": "f06", "table": "A01", "rating": 5, "text": "Salad vườn rất giòn và sốt chanh mật ong đặc biệt, chắc chắn sẽ quay lại!", "theme": "Hương vị món", "status": "replied", "reply": "MenuMind cảm ơn quý khách rất nhiều! Hẹn gặp lại quý khách trong những bữa ăn sắp tới nhé!", "repliedAt": "2026-10-26T21:00:00Z", "createdAt": "2026-10-26T20:30:00Z"}, {"id": "f07", "table": "B03", "rating": 3, "text": "Giờ cao điểm phục vụ lên món hơi chậm, mong quán cải thiện tốc độ ra món.", "theme": "Thời gian chờ", "status": "new", "createdAt": "2026-10-27T13:05:00Z"}], "staff": [{"id": "u01", "name": "Minh Anh", "email": "minhanh@menumind.vn", "role": "kitchen", "status": "active", "shift": "Chiều (14:00 - 22:00)"}, {"id": "u02", "name": "Quốc Bảo", "email": "quocbao@menumind.vn", "role": "kitchen", "status": "active", "shift": "Tối (17:00 - 23:00)"}, {"id": "u03", "name": "Thu Hà", "email": "thuha@menumind.vn", "role": "manager", "status": "active", "shift": "Cả ngày"}, {"id": "u04", "name": "Hoàng Nam", "email": "hoangnam@menumind.vn", "role": "admin", "status": "active", "shift": "Cả ngày"}, {"id": "u05", "name": "Linh Chi", "email": "linhchi@menumind.vn", "role": "service", "status": "active", "shift": "Sáng (06:00 - 14:00)"}], "payments": [{"id": "p01", "table_code": "A02", "reference": "HD-A02-091", "method": "cash", "amount": 541800, "status": "pending", "created_at": "2026-10-27T12:45:00Z"}, {"id": "p02", "table_code": "B02", "reference": "HD-B02-092", "method": "bank_transfer", "amount": 385350, "status": "pending", "created_at": "2026-10-27T13:10:00Z"}, {"id": "p03", "table_code": "A04", "reference": "HD-A04-089", "method": "card", "amount": 640000, "status": "paid", "created_at": "2026-10-27T11:30:00Z", "paid_at": "2026-10-27T12:00:00Z"}, {"id": "p04", "table_code": "A05", "reference": "HD-A05-088", "method": "cash", "amount": 459900, "status": "paid", "created_at": "2026-10-27T10:15:00Z", "paid_at": "2026-10-27T10:45:00Z"}]};
-let appData = fallbackData;
+let appData = JSON.parse(JSON.stringify(fallbackData));
 let currentRenderFn = null;
 let realtimeTickerId = null;
+
+const DATA_ENTITY_KEYS = ['menuItems', 'orders', 'tables', 'feedback', 'staff', 'payments'];
+const USD_RATE = 25000;
 
 const paths = {
   home: `${ROOT}/index.html`,
@@ -39,29 +42,87 @@ function getStore(key, fallback) {
 function setStore(key, value, silent = false) {
   try {
     localStorage.setItem(`menumind:${key}`, JSON.stringify(value));
-    if (appData && ['menuItems', 'orders', 'tables', 'feedback', 'staff', 'payments'].includes(key)) {
+    if (appData && DATA_ENTITY_KEYS.includes(key)) {
       appData[key] = value;
     }
     if (!silent) {
       const payload = { type: 'store:update', key, timestamp: Date.now(), sourcePage: PAGE };
       realtimeChannel?.postMessage(payload);
       window.dispatchEvent(new CustomEvent('menumind:update', { detail: payload }));
+      if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
     }
   } catch (err) {
     console.error(`Lỗi lưu dữ liệu [${key}]:`, err);
   }
 }
 
+// Chuẩn hóa văn bản tiếng Việt phục vụ tìm kiếm thông minh có dấu & không dấu
+function normalizeViText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9@._-]+/g, ' ')
+    .trim();
+}
+
+function matchesSearchText(haystack, query) {
+  const q = normalizeViText(query);
+  if (!q) return true;
+  const h = normalizeViText(haystack);
+  const terms = q.split(/\s+/).filter(Boolean);
+  return terms.every(term => h.includes(term));
+}
+
+window.normalizeViText = normalizeViText;
+window.matchesSearchText = matchesSearchText;
+
+function getActiveCurrency() {
+  const cfg = getStore('settings', null);
+  return cfg?.currency === 'USD' ? 'USD' : 'VND';
+}
+
 // Định dạng tiền tệ theo cài đặt hệ thống (VND / USD)
 const money = value => {
   const num = Number(value) || 0;
-  const cfg = getStore('settings', null);
-  if (cfg?.currency === 'USD') {
-    const usd = num / 25000;
+  if (getActiveCurrency() === 'USD') {
+    const usd = num / USD_RATE;
     return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(usd);
   }
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(num);
 };
+
+// Định dạng rút gọn cho biểu đồ / KPI theo tiền tệ hiện hành
+function formatCompactMoney(vndValue) {
+  const num = Number(vndValue) || 0;
+  if (getActiveCurrency() === 'USD') {
+    const usd = num / USD_RATE;
+    if (usd >= 1000) {
+      return { main: `$${(usd / 1000).toFixed(2)}`, unit: 'k', inline: `$${(usd / 1000).toFixed(1)}k` };
+    }
+    return { main: `$${Math.round(usd).toLocaleString('en-US')}`, unit: '', inline: `$${Math.round(usd)}` };
+  }
+  return {
+    main: (num / 1000000).toFixed(1).replace('.', ','),
+    unit: ' tr',
+    inline: `${(num / 1000000).toFixed(1)}tr`
+  };
+}
+
+function formatAovMetric(vndValue) {
+  const num = Number(vndValue) || 0;
+  if (getActiveCurrency() === 'USD') {
+    const usd = num / USD_RATE;
+    return { main: `$${usd.toFixed(1)}`, unit: '' };
+  }
+  return { main: String(Math.round(num / 1000)), unit: 'k' };
+}
+
+window.getActiveCurrency = getActiveCurrency;
+window.formatCompactMoney = formatCompactMoney;
+window.formatAovMetric = formatAovMetric;
 
 const uid = prefix => `${prefix}-${Date.now().toString(36).toUpperCase()}`;
 const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#039;', '"': '&quot;' }[ch]));
@@ -116,6 +177,68 @@ function getAlertThreshold() {
   return Number(settings?.alertTime) || 15;
 }
 
+function isLateAlertEnabled() {
+  const settings = getStore('settings', null);
+  return settings ? Boolean(settings.alerts) : true;
+}
+
+window.isLateAlertEnabled = isLateAlertEnabled;
+
+function calculateOrderTotal(order) {
+  if (!order) return 0;
+  if (Number(order.total) > 0) return Number(order.total);
+  const menuItems = getStore('menuItems', appData.menuItems || []);
+  const sub = (order.items || []).reduce((s, x) => {
+    const m = menuItems.find(i => i.id === x.menuId);
+    return s + (Number(x.unitPrice || m?.price || 0) * Number(x.qty || 1));
+  }, 0);
+  return sub + Math.round(sub * 0.05);
+}
+
+window.calculateOrderTotal = calculateOrderTotal;
+
+// Trả về danh sách đơn hàng thuộc đúng phiên QR hiện tại của bàn (không cộng nhầm đơn lượt khách cũ đã đóng/thanh toán)
+function getSessionOrders(tableCode = getActiveTable()) {
+  const code = String(tableCode || '').trim().toUpperCase();
+  if (!code) return [];
+  const orders = getStore('orders', appData.orders || []);
+  const payments = getStore('payments', appData.payments || []);
+  const sessions = typeof getLocalSessions === 'function' ? getLocalSessions() : {};
+  const currentSession = sessions[code];
+
+  // Tập hợp ID các đơn đã được chốt thanh toán ở các phiên KHÁC phiên hiện tại
+  const paidOtherSessionOrderIds = new Set();
+  payments.forEach(p => {
+    if (String(p.table_code || '').toUpperCase() !== code) return;
+    if (p.status !== 'paid') return;
+    const sameSession = currentSession && p.dining_session_id && p.dining_session_id === currentSession.id;
+    if (!sameSession && Array.isArray(p.orderIds)) {
+      p.orderIds.forEach(id => paidOtherSessionOrderIds.add(id));
+    }
+  });
+
+  return orders.filter(o => {
+    if (String(o.table || '').toUpperCase() !== code) return false;
+    if (paidOtherSessionOrderIds.has(o.id)) return false;
+
+    if (currentSession) {
+      if (o.diningSessionId) {
+        return o.diningSessionId === currentSession.id;
+      }
+      if (o.archivedSession) return false;
+      // Đơn mẫu ban đầu chưa gắn session chỉ hiển thị nếu bàn đang dùng hoặc vừa đóng phiên đó
+      return currentSession.status === 'active' || Boolean(payments.find(p => p.dining_session_id === currentSession.id && p.status === 'paid'));
+    }
+
+    if (o.archivedSession) return false;
+    // Bàn trống chưa mở phiên mới: ẩn các đơn hủy lịch sử mẫu không thuộc phiên nào
+    if (!o.diningSessionId && o.status === 'cancelled') return false;
+    return true;
+  });
+}
+
+window.getSessionOrders = getSessionOrders;
+
 function dishImage(item) {
   if (item?.image && typeof item.image === 'object' && item.image.publicUrl) {
     return String(item.image.publicUrl);
@@ -145,6 +268,125 @@ function toast(message, tone = 'success') {
   setTimeout(() => item.remove(), 3200);
 }
 
+// Tiện ích mở/đóng <dialog> an toàn trên mọi trình duyệt và môi trường kiểm thử tự động
+function openDialogSafe(dialogEl) {
+  if (!dialogEl) return;
+  if (typeof dialogEl.showModal === 'function') {
+    try {
+      if (!dialogEl.open) dialogEl.showModal();
+      return;
+    } catch {
+      // Fallback sang thuộc tính open nếu phần tử chưa gắn vào layout render
+    }
+  }
+  dialogEl.open = true;
+  if (typeof dialogEl.setAttribute === 'function') dialogEl.setAttribute('open', '');
+}
+
+function closeDialogSafe(dialogEl) {
+  if (!dialogEl) return;
+  if (typeof dialogEl.close === 'function') {
+    try {
+      dialogEl.close();
+      return;
+    } catch {
+      // Fallback bên dưới
+    }
+  }
+  dialogEl.open = false;
+  if (typeof dialogEl.removeAttribute === 'function') dialogEl.removeAttribute('open');
+}
+
+window.openDialogSafe = openDialogSafe;
+window.closeDialogSafe = closeDialogSafe;
+
+// Hộp thoại xác nhận đồng bộ giao diện MenuMind (thay thế window.confirm thô cứng)
+function confirmAction(options = {}) {
+  const opts = typeof options === 'string' ? { message: options } : (options || {});
+  const title = opts.title || 'Xác nhận thao tác';
+  const message = opts.message || 'Bạn có chắc chắn muốn thực hiện thao tác này?';
+  const confirmLabel = opts.confirmLabel || 'Xác nhận';
+  const cancelLabel = opts.cancelLabel || 'Hủy';
+  const tone = opts.tone || 'primary';
+
+  if (typeof window.__menumindConfirmHook === 'function') {
+    return Promise.resolve(window.__menumindConfirmHook(opts)).then(Boolean);
+  }
+
+  // Fallback an toàn nếu DOM chưa sẵn sàng tạo dialog tương tác
+  if (!document?.body || typeof document.createElement !== 'function') {
+    return Promise.resolve(typeof window.confirm === 'function' ? window.confirm(message) : true);
+  }
+
+  document.querySelector('#menumind-confirm-dialog')?.remove();
+
+  return new Promise(resolve => {
+    let settled = false;
+    const dialogEl = document.createElement('dialog');
+    dialogEl.id = 'menumind-confirm-dialog';
+    dialogEl.className = 'confirm-dialog';
+    dialogEl.setAttribute('aria-labelledby', 'confirm-dialog-title');
+    dialogEl.innerHTML = `
+      <div class="dialog-head">
+        <h2 id="confirm-dialog-title">${escapeHtml(title)}</h2>
+        <button type="button" class="icon-button" data-confirm-cancel aria-label="Đóng">×</button>
+      </div>
+      <div class="dialog-body">
+        <p style="margin:0;color:var(--ink);font-size:.9rem;line-height:1.55;">${escapeHtml(message)}</p>
+        <div class="dialog-actions">
+          <button type="button" class="button quiet" data-confirm-cancel>${escapeHtml(cancelLabel)}</button>
+          <button type="button" class="button ${tone === 'danger' ? 'danger' : 'primary'}" data-confirm-ok>${escapeHtml(confirmLabel)}</button>
+        </div>
+      </div>
+    `;
+
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      closeDialogSafe(dialogEl);
+      dialogEl.remove?.();
+      resolve(result);
+    };
+
+    dialogEl.addEventListener?.('click', ev => {
+      const target = ev.target?.closest?.('button');
+      if (!target) return;
+      if (target.hasAttribute('data-confirm-ok')) finish(true);
+      else if (target.hasAttribute('data-confirm-cancel')) finish(false);
+    });
+
+    dialogEl.addEventListener?.('cancel', ev => {
+      ev.preventDefault?.();
+      finish(false);
+    });
+
+    dialogEl.addEventListener?.('close', () => finish(false));
+
+    document.body.append(dialogEl);
+    openDialogSafe(dialogEl);
+    dialogEl.querySelector?.('[data-confirm-ok]')?.focus?.();
+  });
+}
+
+window.confirmAction = confirmAction;
+
+// Hỗ trợ in riêng biệt cho Mã QR hoặc Phiếu Hóa Đơn không xung đột CSS @media print
+function printDialogWithMode(modeClass) {
+  document.body.classList.remove('print-qr', 'print-receipt');
+  if (modeClass) document.body.classList.add(modeClass);
+  const cleanup = () => {
+    document.body.classList.remove('print-qr', 'print-receipt');
+    window.removeEventListener?.('afterprint', cleanup);
+  };
+  window.addEventListener?.('afterprint', cleanup);
+  if (typeof window.print === 'function') {
+    window.print();
+  }
+  setTimeout(cleanup, 1200);
+}
+
+window.printDialogWithMode = printDialogWithMode;
+
 function getAuthSession() {
   try { return JSON.parse(sessionStorage.getItem('menumind:session') || 'null'); } catch { return null; }
 }
@@ -171,6 +413,7 @@ function setActiveTable(tableCode, token = '') {
   const finalToken = token || session.token;
   sessionStorage.setItem('menumind:qr-session', JSON.stringify({ table: code, token: finalToken }));
   if (typeof updateRolePill === 'function') updateRolePill();
+  if (typeof updateCartCount === 'function') updateCartCount();
   return { table: code, token: finalToken };
 }
 
@@ -199,6 +442,46 @@ const protectedRoles = {
   'admin-settings': ['admin']
 };
 
+const PAGE_FILE_TO_KEY = {
+  'kitchen-board.html': 'kitchen-board',
+  'kitchen-order-detail.html': 'kitchen-detail',
+  'kitchen-wait-time-alerts.html': 'kitchen-alerts',
+  'manager-menu-management.html': 'manager-menu',
+  'manager-payment-requests.html': 'manager-payments',
+  'manager-feedback-center.html': 'manager-feedback',
+  'manager-table-management.html': 'manager-tables',
+  'admin-sales-insights.html': 'admin-sales',
+  'admin-user-management.html': 'admin-users',
+  'admin-settings.html': 'admin-settings',
+  'diner-menu.html': 'menu',
+  'diner-dish-detail.html': 'dish-detail',
+  'diner-table-order.html': 'cart',
+  'diner-order-status.html': 'status'
+};
+
+// Kiểm tra đường dẫn chuyển hướng an toàn sau đăng nhập (chống Open Redirect & kiểm tra phân quyền)
+function sanitizeNextPage(rawNext, staffRole) {
+  const fallback = roleHome(staffRole);
+  if (!rawNext || typeof rawNext !== 'string') return fallback;
+  const trimmed = rawNext.trim();
+  if (!trimmed || /^(https?:|\/\/|javascript:|data:|vbscript:)/i.test(trimmed)) return fallback;
+  if (trimmed.includes('..') || trimmed.includes('\\') || trimmed.startsWith('/')) return fallback;
+
+  const cleanFile = trimmed.split('?')[0].split('#')[0];
+  if (cleanFile === 'login.html' || !Object.prototype.hasOwnProperty.call(PAGE_FILE_TO_KEY, cleanFile)) {
+    return fallback;
+  }
+
+  const pageKey = PAGE_FILE_TO_KEY[cleanFile];
+  const allowedRoles = protectedRoles[pageKey];
+  if (Array.isArray(allowedRoles) && !allowedRoles.includes(staffRole)) {
+    return fallback;
+  }
+  return cleanFile;
+}
+
+window.sanitizeNextPage = sanitizeNextPage;
+
 function guardPage() {
   const requiredRole = protectedRoles[PAGE];
   if (!requiredRole) return true;
@@ -214,6 +497,10 @@ function guardPage() {
     sessionStorage.removeItem('menumind:session');
     location.href = `${ROOT}/pages/login.html`;
     return false;
+  }
+  if (liveStaff && liveStaff.role !== session.staff.role) {
+    session.staff = { ...session.staff, ...liveStaff };
+    sessionStorage.setItem('menumind:session', JSON.stringify(session));
   }
   const allowed = Array.isArray(requiredRole) ? requiredRole : [requiredRole];
   if (!allowed.includes(session.staff.role)) {
@@ -297,7 +584,7 @@ function showQrDialog(table, token, expiresAt) {
   dialogEl.innerHTML = `
     <div class="dialog-head">
       <h2>QR gọi món · Bàn ${escapeHtml(table)}</h2>
-      <button class="icon-button" data-close="qr-session-dialog" aria-label="Đóng">×</button>
+      <button class="icon-button" type="button" data-close="qr-session-dialog" aria-label="Đóng">×</button>
     </div>
     <div class="dialog-body">
       <div id="qr-code" class="qr-code" aria-label="Mã QR gọi món bàn ${escapeHtml(table)}"></div>
@@ -308,20 +595,21 @@ function showQrDialog(table, token, expiresAt) {
       <div class="dialog-actions">
         <a class="button quiet" href="${escapeHtml(url.href)}">Mở thực đơn bàn ${escapeHtml(table)}</a>
         <button type="button" class="button quiet" data-copy-qr>Chép liên kết</button>
-        <button type="button" class="button primary" onclick="window.print()">In QR</button>
+        <button type="button" class="button primary" data-print-qr>In QR</button>
       </div>
     </div>
   `;
   document.body.append(dialogEl);
-  dialogEl.showModal();
-  if (window.QRCode) {
-    new QRCode(document.querySelector('#qr-code'), {
+  openDialogSafe(dialogEl);
+  const qrContainer = dialogEl.querySelector?.('#qr-code') || document.querySelector('#qr-code');
+  if (window.QRCode && qrContainer) {
+    new QRCode(qrContainer, {
       text: url.href,
       width: 220,
       height: 220,
       correctLevel: QRCode.CorrectLevel.H
     });
-  } else {
+  } else if (qrContainer) {
     const cells = [];
     const seedStr = String(table + ':' + token);
     for (let r = 0; r < 21; r++) {
@@ -339,9 +627,129 @@ function showQrDialog(table, token, expiresAt) {
         if (filled) cells.push(`<rect x="${c * 10 + 5}" y="${r * 10 + 5}" width="10" height="10" fill="#102a2b"/>`);
       }
     }
-    document.querySelector('#qr-code').innerHTML = `<svg viewBox="0 0 220 220" width="220" height="220" role="img" aria-label="QR Bàn ${escapeHtml(table)}"><rect width="220" height="220" fill="#ffffff"/>${cells.join('')}</svg>`;
+    qrContainer.innerHTML = `<svg viewBox="0 0 220 220" width="220" height="220" role="img" aria-label="QR Bàn ${escapeHtml(table)}"><rect width="220" height="220" fill="#ffffff"/>${cells.join('')}</svg>`;
   }
 }
+
+// Hộp thoại Xem & In Phiếu Tạm Tính / Hóa Đơn Thanh Toán theo đúng Phiên Bàn
+function showReceiptDialog(tableCode = getActiveTable(), paymentId = '') {
+  document.querySelector('#receipt-dialog')?.remove();
+  const code = String(tableCode || 'A01').trim().toUpperCase();
+  const settings = getStore('settings', null) || {};
+  const restaurantName = settings.name || 'MenuMind Bistro';
+  const restaurantPhone = settings.phone || '024 7300 1220';
+  const menuItems = getStore('menuItems', appData.menuItems || []);
+  const allOrders = getStore('orders', appData.orders || []);
+  const payments = getStore('payments', appData.payments || []);
+
+  const payment = paymentId
+    ? payments.find(p => p.id === paymentId)
+    : getTablePayment(code);
+
+  let targetOrders = [];
+  if (payment && Array.isArray(payment.orderIds) && payment.orderIds.length > 0) {
+    const idSet = new Set(payment.orderIds);
+    targetOrders = allOrders.filter(o => idSet.has(o.id) && o.status !== 'cancelled');
+  } else if (payment && payment.dining_session_id) {
+    targetOrders = allOrders.filter(o => o.diningSessionId === payment.dining_session_id && o.status !== 'cancelled');
+  }
+  if (!targetOrders.length) {
+    targetOrders = getSessionOrders(code).filter(o => o.status !== 'cancelled');
+  }
+
+  // Gom nhóm món ăn trùng nhau trong hóa đơn
+  const aggregatedMap = new Map();
+  targetOrders.forEach(order => {
+    (order.items || []).forEach(line => {
+      const m = menuItems.find(item => item.id === line.menuId);
+      const name = m?.name || line.menuId;
+      const unitPrice = Number(line.unitPrice || m?.price || 0);
+      const qty = Math.max(1, Number(line.qty) || 1);
+      const key = `${line.menuId}|${unitPrice}`;
+      if (aggregatedMap.has(key)) {
+        aggregatedMap.get(key).qty += qty;
+      } else {
+        aggregatedMap.set(key, { name, unitPrice, qty });
+      }
+    });
+  });
+
+  const lineItems = Array.from(aggregatedMap.values());
+  const computedSubtotal = lineItems.reduce((sum, x) => sum + x.unitPrice * x.qty, 0);
+  const computedServiceFee = Math.round(computedSubtotal * 0.05);
+  const computedTotal = computedSubtotal + computedServiceFee;
+
+  const finalTotal = computedTotal > 0 ? computedTotal : Number(payment?.amount || 0);
+  const displaySubtotal = computedSubtotal > 0 ? computedSubtotal : Math.round(finalTotal / 1.05);
+  const displayServiceFee = computedSubtotal > 0 ? computedServiceFee : Math.max(0, finalTotal - displaySubtotal);
+
+  const methodLabels = { cash: 'Tiền mặt', card: 'Thẻ tín dụng / POS', bank_transfer: 'Chuyển khoản QR' };
+  const refLabel = payment?.reference || `TAMTINH-${code}`;
+  const statusBadge = payment ? badge(payment.status) : badge('occupied');
+  const issuedTime = payment?.paid_at
+    ? new Date(payment.paid_at).toLocaleString('vi-VN')
+    : new Date().toLocaleString('vi-VN');
+
+  const rowsHtml = lineItems.length
+    ? lineItems.map(item => `
+        <tr>
+          <td>${escapeHtml(item.name)}</td>
+          <td style="text-align:center;">${item.qty}</td>
+          <td style="text-align:right;">${money(item.unitPrice)}</td>
+          <td style="text-align:right;"><strong>${money(item.unitPrice * item.qty)}</strong></td>
+        </tr>
+      `).join('')
+    : `<tr><td colspan="4" style="text-align:center;color:var(--muted);">Hóa đơn lưu trữ theo tổng thanh toán phiên (${money(finalTotal)})</td></tr>`;
+
+  const dialogEl = document.createElement('dialog');
+  dialogEl.id = 'receipt-dialog';
+  dialogEl.className = 'receipt-dialog';
+  dialogEl.setAttribute('aria-labelledby', 'receipt-dialog-title');
+  dialogEl.innerHTML = `
+    <div class="dialog-head">
+      <div>
+        <p class="kicker" style="margin-bottom:2px;">Phiếu thanh toán phiên bàn</p>
+        <h2 id="receipt-dialog-title">${escapeHtml(restaurantName)} · Bàn ${escapeHtml(code)}</h2>
+      </div>
+      <button type="button" class="icon-button" data-close="receipt-dialog" aria-label="Đóng hóa đơn">×</button>
+    </div>
+    <div class="dialog-body receipt-sheet">
+      <div class="receipt-meta">
+        <div>
+          <span>Mã phiếu: <strong>${escapeHtml(refLabel)}</strong></span>
+          <small>Hotline: ${escapeHtml(restaurantPhone)} · Thời gian: ${escapeHtml(issuedTime)}</small>
+        </div>
+        <div>${statusBadge}</div>
+      </div>
+      <table class="receipt-table">
+        <thead>
+          <tr>
+            <th>Món dùng</th>
+            <th style="text-align:center;">SL</th>
+            <th style="text-align:right;">Đơn giá</th>
+            <th style="text-align:right;">Thành tiền</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+      <dl class="receipt-totals">
+        <div><dt>Tạm tính (${targetOrders.length || 1} lần gọi)</dt><dd>${money(displaySubtotal)}</dd></div>
+        <div><dt>Phí phục vụ (5%)</dt><dd>${money(displayServiceFee)}</dd></div>
+        ${payment?.method ? `<div><dt>Phương thức</dt><dd>${escapeHtml(methodLabels[payment.method] || payment.method)}</dd></div>` : ''}
+        <div class="grand"><dt>Tổng thanh toán</dt><dd>${money(finalTotal)}</dd></div>
+      </dl>
+      <p class="fine-print">Cảm ơn quý khách đã thưởng thức ẩm thực tại ${escapeHtml(restaurantName)}!</p>
+      <div class="dialog-actions receipt-actions">
+        <button type="button" class="button quiet" data-close="receipt-dialog">Đóng</button>
+        <button type="button" class="button primary" data-print-receipt>🖨️ In phiếu hóa đơn</button>
+      </div>
+    </div>
+  `;
+  document.body.append(dialogEl);
+  openDialogSafe(dialogEl);
+}
+
+window.showReceiptDialog = showReceiptDialog;
 
 async function guardQrOrder() {
   if (!new Set(['menu', 'dish-detail', 'cart', 'status']).has(PAGE)) return true;
@@ -358,7 +766,6 @@ async function guardQrOrder() {
     sessionStorage.setItem('menumind:table', qr.table);
   }
 
-  // Đồng bộ trạng thái thanh toán của đúng bàn hiện tại mà KHÔNG ghi đè danh sách đơn hàng toàn nhà hàng
   const tablePayment = getTablePayment(qr.table);
   if (tablePayment) {
     localStorage.setItem('menumind:payment', JSON.stringify(tablePayment));
@@ -405,17 +812,73 @@ function badge(s) {
   return `<span class="status ${s}">${statusLabel(s)}</span>`;
 }
 
+function isAlreadySeeded() {
+  return localStorage.getItem('menumind:seeded') === '1';
+}
+
 function refreshAppDataFromStorage() {
   const seed = getStore('seed', fallbackData);
-  ['menuItems', 'orders', 'tables', 'feedback', 'staff', 'payments'].forEach(key => {
+  const seeded = isAlreadySeeded();
+  DATA_ENTITY_KEYS.forEach(key => {
     const stored = getStore(key, null);
-    if (Array.isArray(stored) && stored.length > 0) {
-      appData[key] = stored;
-    } else if (seed && Array.isArray(seed[key])) {
-      appData[key] = seed[key];
-      setStore(key, seed[key], true);
+    if (Array.isArray(stored)) {
+      if (stored.length > 0 || seeded) {
+        appData[key] = stored;
+        return;
+      }
+    }
+    if (seed && Array.isArray(seed[key])) {
+      const cloned = JSON.parse(JSON.stringify(seed[key]));
+      appData[key] = cloned;
+      setStore(key, cloned, true);
     }
   });
+}
+
+// Liên kết dữ liệu đơn hàng & phiếu thanh toán mẫu ban đầu vào đúng phiên bàn đang mở
+function bindSeedSessionsOnce() {
+  if (typeof ensureTableSession !== 'function') return;
+  const tables = getStore('tables', appData.tables || []);
+  const orders = getStore('orders', appData.orders || []);
+  const payments = getStore('payments', appData.payments || []);
+  let ordersChanged = false;
+  let paymentsChanged = false;
+
+  tables.forEach(t => {
+    if (t.status === 'occupied') {
+      const sess = ensureTableSession(t.id, false);
+      const tableOrderIds = [];
+      orders.forEach(o => {
+        if (o.table === t.id && !o.diningSessionId && !o.archivedSession && o.status !== 'cancelled') {
+          o.diningSessionId = sess.id;
+          ordersChanged = true;
+        }
+        if (o.table === t.id && o.diningSessionId === sess.id && o.status !== 'cancelled') {
+          tableOrderIds.push(o.id);
+        }
+      });
+      payments.forEach(p => {
+        if (p.table_code === t.id && p.status === 'pending' && !p.dining_session_id) {
+          p.dining_session_id = sess.id;
+          if (!Array.isArray(p.orderIds) || !p.orderIds.length) {
+            p.orderIds = tableOrderIds;
+          }
+          paymentsChanged = true;
+        }
+      });
+    } else {
+      // Các đơn hủy lịch sử ở bàn trống trong dữ liệu mẫu được đánh dấu lưu trữ để không lẫn vào lượt khách mới
+      orders.forEach(o => {
+        if (o.table === t.id && !o.diningSessionId && o.status === 'cancelled' && !o.archivedSession) {
+          o.archivedSession = true;
+          ordersChanged = true;
+        }
+      });
+    }
+  });
+
+  if (ordersChanged) setStore('orders', orders, true);
+  if (paymentsChanged) setStore('payments', payments, true);
 }
 
 function applySystemSettingsToDOM() {
@@ -430,13 +893,14 @@ function applySystemSettingsToDOM() {
 
 function cacheData(data) {
   const seed = getStore('seed', fallbackData);
-  ['staff', 'orders', 'feedback', 'payments', 'tables', 'menuItems'].forEach(key => {
+  const seeded = isAlreadySeeded();
+  DATA_ENTITY_KEYS.forEach(key => {
     if (!data[key] || !Array.isArray(data[key]) || data[key].length === 0) {
       const existing = getStore(key, null);
-      if (Array.isArray(existing) && existing.length > 0) {
+      if (Array.isArray(existing) && (existing.length > 0 || seeded)) {
         data[key] = existing;
-      } else if (seed && Array.isArray(seed[key]) && seed[key].length > 0) {
-        data[key] = seed[key];
+      } else if (seed && Array.isArray(seed[key])) {
+        data[key] = JSON.parse(JSON.stringify(seed[key]));
       }
     }
   });
@@ -450,17 +914,17 @@ function cacheData(data) {
   });
 }
 
-// Kiểm tra xem người dùng có đang gõ trong input/textarea hoặc mở dialog không để tránh giật UI khi re-render tự động
+// Kiểm tra người dùng có đang gõ phím trong bất kỳ ô nhập/tìm kiếm, sửa nội dung AI hoặc mở hộp thoại không
 function isUserInteractingWithForm() {
-  const openDialog = document.querySelector('dialog[open]');
-  if (openDialog) return true;
+  if (document.querySelector('dialog[open]')) return true;
+  if (document.querySelector('details[open]')) return true;
   const active = document.activeElement;
-  if (!active) return false;
+  if (!active || active === document.body) return false;
+  if (active.isContentEditable) return true;
   const tag = active.tagName?.toLowerCase();
-  if (tag === 'textarea') return true;
+  if (tag === 'textarea' || tag === 'select') return true;
   if (tag === 'input' && !['checkbox', 'radio', 'button', 'submit'].includes(active.type)) {
-    // Cho phép re-render nếu là ô search trống, nhưng giữ nguyên nếu đang nhập form
-    if (active.closest('form')) return true;
+    return true;
   }
   return false;
 }
@@ -470,6 +934,7 @@ function triggerRealtimeRender(changedKey = '') {
   applySystemSettingsToDOM();
   if (typeof updateCartCount === 'function') updateCartCount();
   if (typeof updateRolePill === 'function') updateRolePill();
+  if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
 
   if (typeof currentRenderFn === 'function' && !isUserInteractingWithForm()) {
     currentRenderFn();
@@ -483,7 +948,6 @@ if (realtimeChannel) {
     if (!data || data.type !== 'store:update') return;
     triggerRealtimeRender(data.key);
 
-    // Hiển thị thông báo thời gian thực thông minh theo vai trò
     if (data.key === 'orders' && ['kitchen-board', 'kitchen-alerts'].includes(PAGE) && data.sourcePage === 'cart') {
       toast('🔔 Có đơn gọi món mới vừa gửi vào bếp!', 'info');
     } else if (data.key === 'payments' && PAGE === 'manager-payments' && data.sourcePage === 'status') {
@@ -505,20 +969,20 @@ window.addEventListener('storage', event => {
 async function bootPage(renderPage) {
   currentRenderFn = renderPage;
   getBootTimestamp();
+  const alreadySeeded = isAlreadySeeded();
 
-  // 1. Luôn nạp dữ liệu mẫu từ app-data.json để làm seed dữ liệu chuẩn
+  // 1. Nạp dữ liệu mẫu lần đầu từ app-data.json nhưng bảo toàn mọi chỉnh sửa của người dùng ở các lần tải sau
   try {
     const res = await fetch(`${ROOT}/assets/data/app-data.json`, { cache: 'no-store' });
     if (res.ok) {
       const localSeed = await res.json();
       setStore('seed', localSeed, true);
 
-      ['staff', 'orders', 'feedback', 'payments', 'tables', 'menuItems'].forEach(key => {
+      DATA_ENTITY_KEYS.forEach(key => {
         const current = getStore(key, null);
-        if (!current || (Array.isArray(current) && current.length === 0)) {
-          setStore(key, localSeed[key] || [], true);
+        if (!Array.isArray(current) || (!alreadySeeded && current.length === 0)) {
+          setStore(key, JSON.parse(JSON.stringify(localSeed[key] || [])), true);
         } else if (key === 'orders') {
-          // Tự động nâng cấp các đơn cũ thiếu trường total hoặc unitPrice
           let patched = false;
           current.forEach(o => {
             if (!o.total && Array.isArray(o.items)) {
@@ -534,37 +998,25 @@ async function bootPage(renderPage) {
             }
           });
           if (patched) setStore('orders', current, true);
-        } else if (key === 'staff') {
-          // Đảm bảo tài khoản mẫu Phục vụ (Linh Chi) sẵn sàng nếu dữ liệu cũ chưa có
-          const hasService = current.some(s => s.role === 'service');
-          if (!hasService && localSeed.staff) {
-            setStore('staff', localSeed.staff, true);
-          }
         }
       });
+      localStorage.setItem('menumind:seeded', '1');
     }
   } catch (err) {
     if (!localStorage.getItem('menumind:seed')) {
       setStore('seed', fallbackData, true);
     }
-    ['staff', 'orders', 'feedback', 'payments', 'tables', 'menuItems'].forEach(key => {
+    DATA_ENTITY_KEYS.forEach(key => {
       const current = getStore(key, null);
-      if (!current || (Array.isArray(current) && current.length === 0)) {
-        setStore(key, fallbackData[key] || [], true);
+      if (!Array.isArray(current) || (!alreadySeeded && current.length === 0)) {
+        setStore(key, JSON.parse(JSON.stringify(fallbackData[key] || [])), true);
       }
     });
+    localStorage.setItem('menumind:seeded', '1');
   }
 
   refreshAppDataFromStorage();
-
-  // Khởi tạo phiên QR mặc định cho các bàn đang có khách (occupied)
-  if (typeof ensureTableSession === 'function' && Array.isArray(appData.tables)) {
-    appData.tables.forEach(t => {
-      if (t.status === 'occupied') {
-        ensureTableSession(t.id, false);
-      }
-    });
-  }
+  bindSeedSessionsOnce();
 
   // 2. Thử đồng bộ từ Supabase nếu có phiên đăng nhập thực
   if (typeof configureSupabase === 'function') {
@@ -579,20 +1031,8 @@ async function bootPage(renderPage) {
     }
   }
 
-  if (!appData.menuItems || !appData.menuItems.length) {
-    appData = getStore('seed', fallbackData);
-  }
-
-  if (!appData.menuItems || !appData.menuItems.length) {
-    const mainEl = document.querySelector('main');
-    if (mainEl) {
-      mainEl.innerHTML = emptyState(
-        'Không tải được dữ liệu',
-        'Hãy chạy website qua máy chủ cục bộ và thử lại.',
-        `<button class="button primary" onclick="location.reload()">Thử lại</button>`
-      );
-    }
-    return;
+  if (!Array.isArray(appData.menuItems)) {
+    appData = JSON.parse(JSON.stringify(getStore('seed', fallbackData)));
   }
 
   if (!(await guardQrOrder())) return;
@@ -600,6 +1040,7 @@ async function bootPage(renderPage) {
 
   applySystemSettingsToDOM();
   renderPage();
+  if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
 
   // Bộ đếm nhịp thời gian thực (cập nhật thời gian chờ mỗi 15 giây)
   if (realtimeTickerId) clearInterval(realtimeTickerId);
@@ -612,7 +1053,7 @@ async function bootPage(renderPage) {
 
 // Khôi phục toàn bộ dữ liệu mẫu nhà hàng về trạng thái sạch ban đầu
 async function resetAllRestaurantData() {
-  const seed = getStore('seed', null);
+  const seed = getStore('seed', fallbackData) || fallbackData;
   const keysToClear = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
@@ -623,12 +1064,16 @@ async function resetAllRestaurantData() {
   keysToClear.forEach(k => localStorage.removeItem(k));
   localStorage.setItem('menumind:bootTime', String(Date.now()));
 
-  if (seed) {
-    setStore('seed', seed, true);
-    ['staff', 'orders', 'feedback', 'payments', 'tables', 'menuItems'].forEach(key => {
-      if (seed[key]) setStore(key, seed[key], true);
-    });
-  }
+  setStore('seed', seed, true);
+  DATA_ENTITY_KEYS.forEach(key => {
+    if (seed[key]) setStore(key, JSON.parse(JSON.stringify(seed[key])), true);
+  });
+  localStorage.setItem('menumind:seeded', '1');
+  refreshAppDataFromStorage();
+  bindSeedSessionsOnce();
+
+  if (typeof updateCartCount === 'function') updateCartCount();
+  if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
   realtimeChannel?.postMessage({ type: 'store:update', key: 'all', timestamp: Date.now(), sourcePage: PAGE });
 }
 window.resetAllRestaurantData = resetAllRestaurantData;
@@ -638,16 +1083,22 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button, a');
   if (!b) return;
   if (b.dataset.open) {
-    document.querySelector(`#${b.dataset.open}`)?.showModal();
+    openDialogSafe(document.querySelector(`#${b.dataset.open}`));
   }
   if (b.dataset.close) {
-    document.querySelector(`#${b.dataset.close}`)?.close();
+    closeDialogSafe(document.querySelector(`#${b.dataset.close}`));
+  }
+  if (b.hasAttribute('data-print-qr')) {
+    printDialogWithMode('print-qr');
+  }
+  if (b.hasAttribute('data-print-receipt')) {
+    printDialogWithMode('print-receipt');
   }
 });
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    document.querySelectorAll('dialog[open]').forEach(d => d.close());
+    document.querySelectorAll('dialog[open]').forEach(d => closeDialogSafe(d));
   }
 });
 

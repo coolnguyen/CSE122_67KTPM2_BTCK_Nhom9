@@ -49,10 +49,13 @@ function paymentRequestTable(payments, showAction) {
               <td data-label="Số tiền"><strong>${money(payment.amount)}</strong></td>
               <td data-label="Trạng thái">${badge(payment.status)}</td>
               <td data-label="Thao tác">
-                ${showAction && payment.status === 'pending'
-                  ? `<button type="button" class="button small primary" data-confirm-payment="${escapeHtml(payment.id)}" data-payment-table="${escapeHtml(payment.table_code)}">✓ Xác nhận đã thu tiền</button>`
-                  : `<span class="payment-completed-time">${payment.paid_at ? `Đã thu lúc ${paymentTime(payment.paid_at)}` : '—'}</span>`
-                }
+                <div style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <button type="button" class="button small quiet" data-view-receipt="${escapeHtml(payment.id)}" data-payment-table="${escapeHtml(payment.table_code)}">🧾 Hóa đơn</button>
+                  ${showAction && payment.status === 'pending'
+                    ? `<button type="button" class="button small primary" data-confirm-payment="${escapeHtml(payment.id)}" data-payment-table="${escapeHtml(payment.table_code)}">✓ Xác nhận đã thu tiền</button>`
+                    : `<span class="payment-completed-time">${payment.paid_at ? `Đã thu lúc ${paymentTime(payment.paid_at)}` : '—'}</span>`
+                  }
+                </div>
               </td>
             </tr>
           `).join('')}
@@ -94,9 +97,26 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
 
+  if (b.dataset.viewReceipt) {
+    const table = b.dataset.paymentTable || 'A01';
+    if (typeof showReceiptDialog === 'function') {
+      showReceiptDialog(table, b.dataset.viewReceipt);
+    }
+    return;
+  }
+
   if (b.dataset.confirmPayment) {
     const table = b.dataset.paymentTable || '';
-    if (!window.confirm(`Xác nhận đã thu đủ tiền tại Bàn ${table}? Phiên QR của bàn sẽ được đóng và bàn chuyển sang trạng thái Đang dọn.`)) return;
+    const confirmed = typeof confirmAction === 'function'
+      ? await confirmAction({
+          title: `Xác nhận thu tiền Bàn ${table}`,
+          message: `Xác nhận nhân viên đã thu đủ tiền tại Bàn ${table}? Phiên QR của bàn sẽ đóng và chuyển sang trạng thái Đang dọn.`,
+          confirmLabel: '✓ Xác nhận thu tiền',
+          tone: 'primary'
+        })
+      : true;
+    if (!confirmed) return;
+
     b.disabled = true;
     b.textContent = 'Đang xác nhận...';
     try {
@@ -108,12 +128,14 @@ document.addEventListener('click', async e => {
       b.textContent = '✓ Xác nhận đã thu tiền';
       toast(`Không thể xác nhận: ${error.message}`, 'error');
     }
+    return;
   }
 
   if (b.dataset.action === 'refresh-payments') {
     b.disabled = true;
     b.textContent = 'Đang đồng bộ…';
     setTimeout(() => {
+      refreshAppDataFromStorage();
       managerPaymentsPage();
       b.disabled = false;
       b.textContent = '↻ Làm mới';

@@ -78,7 +78,6 @@ async function readRemoteData() {
   if (!remoteEnabled) return null;
   const auth = typeof getAuthSession === 'function' ? getAuthSession() : null;
   const hasRealAuth = isRealAuthToken(auth?.accessToken);
-  // Chỉ đồng bộ ghi đè từ Supabase khi đăng nhập thực bằng JWT của Supabase
   if (!hasRealAuth) return null;
   const secured = { headers: { Authorization: `Bearer ${auth.accessToken}` } };
   const safeRead = async (resource, options = {}) => {
@@ -156,8 +155,9 @@ function ensureTableSession(tableCode, forceNew = false) {
     return existing;
   }
 
+  const randSuffix = Math.random().toString(36).slice(2, 6);
   const session = {
-    id: `ds-${code.toLowerCase()}-${now.toString(36)}`,
+    id: `ds-${code.toLowerCase()}-${now.toString(36)}-${randSuffix}`,
     table_code: code,
     token: generateSessionToken(code),
     status: 'active',
@@ -168,6 +168,47 @@ function ensureTableSession(tableCode, forceNew = false) {
   sessions[code] = session;
   saveLocalSessions(sessions);
   return session;
+}
+
+function archiveTableOrdersForClosedSession(code, closedSessionId = '') {
+  if (typeof getStore !== 'function' || typeof setStore !== 'function') return;
+  const orders = getStore('orders', appData?.orders || []);
+  let changed = false;
+  orders.forEach(o => {
+    if (String(o.table || '').toUpperCase() !== code) return;
+    if (['new', 'cooking', 'ready'].includes(o.status)) {
+      o.status = 'served';
+      o.wait = typeof getOrderWait === 'function' ? getOrderWait(o) : (o.wait || 10);
+      o.updatedAt = new Date().toISOString();
+      changed = true;
+    }
+    if (!o.diningSessionId && closedSessionId) {
+      o.diningSessionId = closedSessionId;
+      changed = true;
+    }
+    if (!o.archivedSession) {
+      o.archivedSession = true;
+      changed = true;
+    }
+  });
+  if (changed) {
+    setStore('orders', orders);
+    if (typeof appData !== 'undefined') appData.orders = orders;
+  }
+}
+
+function clearTableCartStorage(code) {
+  if (typeof getStore !== 'function' || typeof setStore !== 'function') return;
+  const carts = getStore('carts', {});
+  if (carts && Object.prototype.hasOwnProperty.call(carts, code)) {
+    delete carts[code];
+    setStore('carts', carts);
+  }
+  try {
+    localStorage.removeItem(`menumind:cart:${code}`);
+  } catch {
+    // Bỏ qua nếu môi trường chặn xóa trực tiếp
+  }
 }
 
 async function validateQrSession(table, token) {
@@ -187,7 +228,6 @@ async function validateQrSession(table, token) {
     }
   }
 
-  // Nếu bàn không ở trạng thái đang dọn (cleaning), tự động khởi tạo phiên hợp lệ
   const tables = typeof getStore === 'function' ? getStore('tables', []) : [];
   const tableObj = tables.find(t => t.id === code);
   if (tableObj && tableObj.status === 'cleaning') {
@@ -207,6 +247,12 @@ async function createQrSession(table) {
   const code = String(table || '').trim().toUpperCase();
   if (!code) throw new Error('Mã bàn không hợp lệ');
 
+  const prevSessions = getLocalSessions();
+  const prevSessionId = prevSessions[code]?.id || '';
+
+  // Đóng gói lưu trữ toàn bộ đơn cũ của bàn trước khi cấp phiên QR mới để không cộng dồn nhầm
+  archiveTableOrdersForClosedSession(code, prevSessionId);
+
   const auth = typeof getAuthSession === 'function' ? getAuthSession() : null;
   if (remoteEnabled && isRealAuthToken(auth?.accessToken)) {
     try {
@@ -215,7 +261,7 @@ async function createQrSession(table) {
         const s = rows[0];
         const sessions = getLocalSessions();
         sessions[code] = {
-          id: `ds-${code.toLowerCase()}-${Date.now().toString(36)}`,
+          id: `ds-${code.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
           table_code: s.table_code || code,
           token: s.token,
           status: 'active',
@@ -223,6 +269,7 @@ async function createQrSession(table) {
           expires_at: s.expires_at
         };
         saveLocalSessions(sessions);
+        clearTableCartStorage(code);
         return sessions[code];
       }
     } catch (e) {
@@ -233,7 +280,6 @@ async function createQrSession(table) {
   // Tạo phiên mới trên bộ nhớ thời gian thực
   const session = ensureTableSession(code, true);
 
-  // Cập nhật trạng thái bàn sang 'occupied' (Đang dùng)
   if (typeof getStore === 'function' && typeof setStore === 'function') {
     const tables = getStore('tables', appData?.tables || []);
     const targetTable = tables.find(t => t.id === code);
@@ -243,21 +289,17 @@ async function createQrSession(table) {
       if (typeof appData !== 'undefined') appData.tables = tables;
     }
 
-    // Nếu bàn này có yêu cầu thanh toán cũ đã thanh toán/đóng, không khóa phiên mới
     const payments = getStore('payments', appData?.payments || []);
+    let payChanged = false;
     payments.forEach(p => {
       if (p.table_code === code && p.status === 'pending') {
         p.status = 'cancelled';
+        payChanged = true;
       }
     });
-    setStore('payments', payments);
+    if (payChanged) setStore('payments', payments);
 
-    // Xóa giỏ hàng cũ của bàn này
-    const carts = getStore('carts', {});
-    if (carts && carts[code]) {
-      delete carts[code];
-      setStore('carts', carts);
-    }
+    clearTableCartStorage(code);
   }
 
   return session;
@@ -277,25 +319,16 @@ async function closeQrSession(table) {
   }
 
   const sessions = getLocalSessions();
+  const closedSessionId = sessions[code]?.id || '';
   if (sessions[code]) {
     sessions[code].status = 'closed';
     sessions[code].closed_at = new Date().toISOString();
     saveLocalSessions(sessions);
   }
 
-  if (typeof getStore === 'function' && typeof setStore === 'function') {
-    // Chuyển các đơn đã sẵn sàng/đang nấu của bàn sang hoàn tất hoặc lưu lịch sử
-    const orders = getStore('orders', appData?.orders || []);
-    orders.forEach(o => {
-      if (o.table === code && ['new', 'cooking', 'ready'].includes(o.status)) {
-        o.status = 'served';
-        o.wait = typeof getOrderWait === 'function' ? getOrderWait(o) : (o.wait || 10);
-        o.updatedAt = new Date().toISOString();
-      }
-    });
-    setStore('orders', orders);
+  archiveTableOrdersForClosedSession(code, closedSessionId);
 
-    // Đổi trạng thái bàn sang 'cleaning' (Đang dọn)
+  if (typeof getStore === 'function' && typeof setStore === 'function') {
     const tables = getStore('tables', appData?.tables || []);
     const targetTable = tables.find(t => t.id === code);
     if (targetTable) {
@@ -303,13 +336,7 @@ async function closeQrSession(table) {
       setStore('tables', tables);
       if (typeof appData !== 'undefined') appData.tables = tables;
     }
-
-    // Xóa giỏ hàng của bàn
-    const carts = getStore('carts', {});
-    if (carts && carts[code]) {
-      delete carts[code];
-      setStore('carts', carts);
-    }
+    clearTableCartStorage(code);
   }
 
   return true;
@@ -326,13 +353,17 @@ async function requestPayment(method, tableOverride = '') {
     throw new Error('Vui lòng chọn phương thức thanh toán hợp lệ');
   }
 
-  const orders = typeof getStore === 'function' ? getStore('orders', appData?.orders || []) : [];
-  const tableOrders = orders.filter(o => o.table === tableCode && o.status !== 'cancelled');
+  const rawOrders = typeof getSessionOrders === 'function'
+    ? getSessionOrders(tableCode)
+    : (typeof getStore === 'function' ? getStore('orders', appData?.orders || []) : []).filter(o => o.table === tableCode && !o.archivedSession);
+
+  const tableOrders = rawOrders.filter(o => o.status !== 'cancelled');
   if (!tableOrders.length) {
-    throw new Error('Bàn chưa có đơn hàng nào để thanh toán');
+    throw new Error('Phiên bàn hiện tại chưa có đơn hàng nào để thanh toán');
   }
 
   const totalAmount = tableOrders.reduce((sum, o) => {
+    if (typeof calculateOrderTotal === 'function') return sum + calculateOrderTotal(o);
     const orderTotal = Number(o.total) || o.items.reduce((s, x) => {
       const m = (appData?.menuItems || []).find(i => i.id === x.menuId);
       return s + (Number(x.unitPrice || m?.price || 0) * Number(x.qty || 1));
@@ -347,11 +378,27 @@ async function requestPayment(method, tableOverride = '') {
   const sessions = getLocalSessions();
   const session = sessions[tableCode] || ensureTableSession(tableCode, false);
   const payments = typeof getStore === 'function' ? getStore('payments', appData?.payments || []) : [];
+  const sessionOrderIds = tableOrders.map(o => o.id);
+
+  // Đảm bảo các đơn trong phiên gắn đúng diningSessionId
+  const allOrders = typeof getStore === 'function' ? getStore('orders', appData?.orders || []) : [];
+  let ordersPatched = false;
+  allOrders.forEach(o => {
+    if (sessionOrderIds.includes(o.id) && !o.diningSessionId) {
+      o.diningSessionId = session.id;
+      ordersPatched = true;
+    }
+  });
+  if (ordersPatched && typeof setStore === 'function') {
+    setStore('orders', allOrders, true);
+  }
 
   let payment = payments.find(p => p.table_code === tableCode && p.status === 'pending');
   if (payment) {
+    payment.dining_session_id = session.id;
     payment.amount = totalAmount;
     payment.method = method;
+    payment.orderIds = sessionOrderIds;
     payment.created_at = new Date().toISOString();
   } else {
     payment = {
@@ -361,6 +408,7 @@ async function requestPayment(method, tableOverride = '') {
       reference: `HD-${tableCode}-${Math.floor(100 + Math.random() * 900)}`,
       method,
       amount: totalAmount,
+      orderIds: sessionOrderIds,
       status: 'pending',
       created_at: new Date().toISOString(),
       paid_at: null
@@ -370,7 +418,7 @@ async function requestPayment(method, tableOverride = '') {
 
   if (typeof setStore === 'function') {
     setStore('payments', payments);
-    setStore('payment', payment);
+    setStore('payment', payment, true);
     if (typeof appData !== 'undefined') appData.payments = payments;
   }
 
@@ -384,7 +432,6 @@ async function loadQrPayment(qr) {
   const sessions = getLocalSessions();
   const currentSession = sessions[tableCode];
 
-  // Tìm bản ghi thanh toán của phiên hiện tại hoặc đang pending của bàn này
   const match = payments.find(p =>
     p.table_code === tableCode &&
     (p.status === 'pending' || (currentSession && p.dining_session_id === currentSession.id && p.status === 'paid'))
@@ -523,34 +570,47 @@ async function confirmPaymentRemote(paymentId) {
     const payment = payments.find(item => item.id === paymentId);
     if (!payment) throw new Error('Không tìm thấy yêu cầu thanh toán');
 
-    payment.status = 'paid';
-    payment.paid_at = new Date().toISOString();
-    setStore('payments', payments);
-    if (typeof appData !== 'undefined') appData.payments = payments;
+    const tableCode = String(payment.table_code || '').toUpperCase();
+    const sessions = getLocalSessions();
+    const currentSession = tableCode ? (sessions[tableCode] || ensureTableSession(tableCode, false)) : null;
 
-    const tableCode = payment.table_code;
+    if (currentSession && !payment.dining_session_id) {
+      payment.dining_session_id = currentSession.id;
+    }
+
     if (tableCode) {
-      // 1. Đánh dấu toàn bộ đơn đang mở của bàn này sang 'served'
       const orders = getStore('orders', appData?.orders || []);
+      const settledOrderIds = new Set(Array.isArray(payment.orderIds) ? payment.orderIds : []);
       orders.forEach(o => {
-        if (o.table === tableCode && ['new', 'cooking', 'ready'].includes(o.status)) {
-          o.status = 'served';
-          o.wait = typeof getOrderWait === 'function' ? getOrderWait(o) : (o.wait || 12);
-          o.updatedAt = new Date().toISOString();
+        if (String(o.table || '').toUpperCase() !== tableCode) return;
+        const belongsToPaidSession =
+          settledOrderIds.has(o.id) ||
+          (payment.dining_session_id && o.diningSessionId === payment.dining_session_id) ||
+          (!o.diningSessionId && !o.archivedSession && o.status !== 'cancelled');
+
+        if (belongsToPaidSession) {
+          if (['new', 'cooking', 'ready'].includes(o.status)) {
+            o.status = 'served';
+            o.wait = typeof getOrderWait === 'function' ? getOrderWait(o) : (o.wait || 12);
+            o.updatedAt = new Date().toISOString();
+          }
+          if (payment.dining_session_id && !o.diningSessionId) {
+            o.diningSessionId = payment.dining_session_id;
+          }
+          o.archivedSession = true;
+          settledOrderIds.add(o.id);
         }
       });
+      payment.orderIds = Array.from(settledOrderIds);
       setStore('orders', orders);
       if (typeof appData !== 'undefined') appData.orders = orders;
 
-      // 2. Đóng phiên QR của bàn
-      const sessions = getLocalSessions();
       if (sessions[tableCode]) {
         sessions[tableCode].status = 'closed';
         sessions[tableCode].closed_at = new Date().toISOString();
         saveLocalSessions(sessions);
       }
 
-      // 3. Chuyển trạng thái bàn sang 'cleaning' (Đang dọn)
       const tables = getStore('tables', appData?.tables || []);
       const targetTable = tables.find(t => t.id === tableCode);
       if (targetTable) {
@@ -559,13 +619,13 @@ async function confirmPaymentRemote(paymentId) {
         if (typeof appData !== 'undefined') appData.tables = tables;
       }
 
-      // 4. Xóa giỏ hàng của bàn
-      const carts = getStore('carts', {});
-      if (carts && carts[tableCode]) {
-        delete carts[tableCode];
-        setStore('carts', carts);
-      }
+      clearTableCartStorage(tableCode);
     }
+
+    payment.status = 'paid';
+    payment.paid_at = new Date().toISOString();
+    setStore('payments', payments);
+    if (typeof appData !== 'undefined') appData.payments = payments;
   }
   return true;
 }
