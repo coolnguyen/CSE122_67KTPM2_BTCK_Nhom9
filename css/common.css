@@ -913,6 +913,16 @@ body.has-floating-cart .toast-region {
 [data-theme="dark"].high-contrast .side-nav a.active:hover span,
 [data-theme="dark"].high-contrast .chip.active,
 [data-theme="dark"].high-contrast .picker-chip.active,
+[data-theme="dark"].high-contrast .picker-chip.active small,
+[data-theme="dark"].high-contrast .allday-chip.active,
+[data-theme="dark"].high-contrast .zone-chip.active,
+[data-theme="dark"].high-contrast .triage-tab.active,
+[data-theme="dark"].high-contrast .allergen-chip.active,
+[data-theme="dark"].high-contrast .add-button,
+[data-theme="dark"].high-contrast .card-qty-stepper .qty-step-btn,
+[data-theme="dark"].high-contrast .dish-cart-badge,
+[data-theme="dark"].high-contrast .kds-item-tick.is-done .kds-check-box,
+[data-theme="dark"].high-contrast .mini-order-progress > span.current,
 [data-theme="dark"].high-contrast .toast-action:hover {
   color: #061617;
 }
@@ -1515,7 +1525,7 @@ body.has-floating-cart .toast-region {
 }
 
 .cmd-head input:focus {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: transparent;
   background: transparent;
 }
@@ -1810,14 +1820,16 @@ body.has-floating-cart .toast-region {
   display: none !important;
 }
 
-.bulk-action-controls {
+.bulk-action-controls,
+.bulk-action-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
 
-.service-call-banner {
+.service-call-banner,
+.service-calls-banner {
   display: grid;
   gap: 8px;
   margin-block-end: 16px;
@@ -1853,7 +1865,72 @@ body.has-floating-cart .toast-region {
   color: #fbbf24;
 }
 
+/* Offline / Network Status Banner */
+.network-status-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 16px;
+  border-block-end: 1px solid var(--citrus);
+  background: var(--citrus-soft);
+  color: var(--ink);
+  font-size: .82rem;
+  font-weight: 600;
+}
+
+.network-status-banner.is-online {
+  border-block-end-color: var(--leaf);
+  background: var(--blue-soft);
+}
+
+/* Micro-delight: badge pop & smooth native dialog entry */
+@keyframes badgePop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.24); }
+  100% { transform: scale(1); }
+}
+
+.badge-pop {
+  animation: badgePop 260ms cubic-bezier(.22, 1, .36, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    transition-property: opacity, transform;
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(.22, 1, .36, 1);
+  }
+
+  @starting-style {
+    dialog[open] {
+      opacity: 0;
+      transform: translateY(8px) scale(.98);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badge-pop {
+    animation: none !important;
+  }
+}
+
 @media print {
+  .floating-cart-bar,
+  .toast-region,
+  .realtime-deferred-banner,
+  .network-status-banner,
+  .cmd-dialog,
+  .shortcuts-dialog,
+  .mini-cart-drawer,
+  #table-inspector-dialog {
+    display: none !important;
+  }
+
   body.print-receipt > *:not(#receipt-dialog) {
     display: none !important;
   }
@@ -1877,6 +1954,32 @@ body.has-floating-cart .toast-region {
   }
 
   body.print-receipt #receipt-dialog::backdrop {
+    display: none !important;
+  }
+
+  body.print-zreport > *:not(#z-report-dialog) {
+    display: none !important;
+  }
+
+  body.print-zreport #z-report-dialog {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body.print-zreport #z-report-dialog .dialog-head button,
+  body.print-zreport #z-report-dialog .dialog-actions {
+    display: none !important;
+  }
+
+  body.print-zreport #z-report-dialog::backdrop {
     display: none !important;
   }
 }

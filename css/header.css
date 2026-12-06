@@ -359,6 +359,78 @@
   }
 }
 
+@media (max-width: 420px) {
+  .site-header {
+    padding-inline: 10px;
+    gap: 6px;
+  }
+
+  .header-actions {
+    gap: 5px;
+  }
+
+  .role-pill {
+    max-width: 112px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-inline: 8px;
+    font-size: .72rem;
+  }
+
+  .header-cart-pill {
+    padding-inline: 8px;
+  }
+
+  .header-cart-text {
+    display: none;
+  }
+}
+
+.sidebar-staff-card {
+  margin-block-start: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  display: grid;
+  gap: 3px;
+}
+
+.sidebar-staff-card strong {
+  font-size: .82rem;
+  color: var(--ink);
+}
+
+.sidebar-staff-card small {
+  font-size: .72rem;
+  color: var(--muted);
+}
+
+.sidebar-logout-btn {
+  margin-block-start: 8px;
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--danger);
+  font-size: .76rem;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+
+.sidebar-logout-btn:hover {
+  border-color: var(--danger);
+  background: var(--red-soft);
+}
+
+@media (max-width: 960px) {
+  .sidebar-staff-card {
+    display: none;
+  }
+}
+
 @media (pointer: coarse) {
   .cmd-trigger,
   .theme-toggle,

@@ -234,6 +234,7 @@
 }
 
 .mini-order-progress>span small {
+  color: inherit;
   font-size: .74rem;
   font-weight: 600;
   text-align: center;
@@ -326,6 +327,16 @@
   margin-bottom: 8px;
 }
 
+.vietqr-svg-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0 10px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+}
+
 .vietqr-meta {
   display: grid;
   gap: 6px;
@@ -346,6 +357,11 @@
   margin: 0;
   font-weight: 600;
   text-align: end;
+}
+
+[data-theme="dark"] .mini-order-progress>span.done,
+[data-theme="dark"] .service-bell-status {
+  color: #5eead4;
 }
 
 .service-bell-panel {
@@ -372,11 +388,19 @@
 }
 
 .payment-methods label {
+  position: relative;
   cursor: pointer;
 }
 
 .payment-methods input {
   position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
   opacity: 0;
   pointer-events: none;
 }

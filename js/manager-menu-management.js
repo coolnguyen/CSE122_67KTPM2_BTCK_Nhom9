@@ -62,6 +62,17 @@ function syncBulkBar(visibleIds = []) {
   }
 }
 
+function syncDynamicCategoryFilter(allItems) {
+  const catSelect = document.querySelector('#manager-menu-category-filter');
+  if (!catSelect) return;
+  const currentVal = catSelect.value || 'all';
+  const defaultCats = ['Món chính', 'Khai vị', 'Món chay', 'Bữa sáng', 'Tráng miệng', 'Đồ uống'];
+  const cats = [...new Set([...defaultCats, ...(allItems || []).map(i => i.category).filter(Boolean)])];
+  catSelect.innerHTML = `<option value="all">Tất cả danh mục</option>` +
+    cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  catSelect.value = cats.includes(currentVal) ? currentVal : 'all';
+}
+
 function renderMenuTableRows(items) {
   return items.map(item => `
     <tr class="${selectedDishIds.has(item.id) ? 'is-selected' : ''}">
@@ -80,7 +91,9 @@ function renderMenuTableRows(items) {
         </div>
       </td>
       <td data-label="Danh mục">${escapeHtml(item.category)}</td>
-      <td data-label="Giá"><strong>${money(item.price)}</strong></td>
+      <td data-label="Giá">
+        <button type="button" class="link-button" data-quick-price="${escapeHtml(item.id)}" title="Bấm để sửa nhanh giá món"><strong>${money(item.price)}</strong> ✎</button>
+      </td>
       <td data-label="Lượt gọi">${item.orders || 0}</td>
       <td data-label="Trạng thái">${badge(item.available ? 'active' : 'inactive')}</td>
       <td data-label="Thao tác">
@@ -101,6 +114,9 @@ function renderMenuTableRows(items) {
 }
 
 function applyMenuFilters(restoreFocusSelector = '') {
+  const allItems = getMenuItems();
+  syncDynamicCategoryFilter(allItems);
+
   if (!mgrMenuFiltersRestored) {
     mgrMenuFiltersRestored = true;
     const saved = loadMgrMenuFilters();
@@ -109,7 +125,7 @@ function applyMenuFilters(restoreFocusSelector = '') {
     const st = document.querySelector('#manager-menu-status-filter');
     const so = document.querySelector('#manager-menu-sort');
     if (s) s.value = saved.query;
-    if (c) c.value = saved.category;
+    if (c && [...c.options].some(o => o.value === saved.category)) c.value = saved.category;
     if (st) st.value = saved.status;
     if (so) so.value = saved.sort;
   }
@@ -118,8 +134,6 @@ function applyMenuFilters(restoreFocusSelector = '') {
   const categoryFilter = document.querySelector('#manager-menu-category-filter')?.value || 'all';
   const statusFilter = document.querySelector('#manager-menu-status-filter')?.value || 'all';
   const sortMode = document.querySelector('#manager-menu-sort')?.value || 'default';
-
-  const allItems = getMenuItems();
 
   const filtered = allItems.filter(item => {
     const searchable = `${item.name || ''} ${item.category || ''} ${item.description || ''} ${(item.tags || []).join(' ')}`;
@@ -145,9 +159,13 @@ function applyMenuFilters(restoreFocusSelector = '') {
 
   const tableEl = document.querySelector('#manager-menu-table');
   const countBadge = document.querySelector('#menu-count-badge');
+  const hasAnyFilter = Boolean(query || categoryFilter !== 'all' || statusFilter !== 'all' || sortMode !== 'default');
 
   if (countBadge) {
-    countBadge.textContent = `Hiển thị ${filtered.length}/${allItems.length} món ăn (${allItems.filter(i => i.available).length} đang mở bán)`;
+    const baseText = `Hiển thị ${filtered.length}/${allItems.length} món ăn (${allItems.filter(i => i.available).length} đang mở bán)`;
+    countBadge.innerHTML = hasAnyFilter
+      ? `${escapeHtml(baseText)} · <button type="button" class="link-button" data-reset-menu-filters="1" style="font-size:.78rem;">✕ Đặt lại bộ lọc</button>`
+      : escapeHtml(baseText);
   }
 
   if (!tableEl) return;
@@ -194,7 +212,94 @@ function managerMenuPage() {
   applyMenuFilters();
 }
 
-function openDishModal(dish = null) {
+function openQuickPriceDialog(dishId, triggerEl = null) {
+  const items = getMenuItems();
+  const dish = items.find(x => x.id === dishId);
+  if (!dish || !document.body) return;
+  document.querySelector('#quick-price-dialog')?.remove();
+
+  const dialogEl = document.createElement('dialog');
+  dialogEl.id = 'quick-price-dialog';
+  dialogEl.dataset.ephemeral = 'true';
+  dialogEl.setAttribute('aria-labelledby', 'quick-price-title');
+  dialogEl.innerHTML = `
+    <div class="dialog-head">
+      <h2 id="quick-price-title">Sửa nhanh giá · ${escapeHtml(dish.name)}</h2>
+      <button type="button" class="icon-button" data-close="quick-price-dialog" aria-label="Đóng">×</button>
+    </div>
+    <form id="quick-price-form" class="dialog-body">
+      <div class="form-field">
+        <label for="quick-price-input">Giá bán mới (VND · tối thiểu 1.000₫)</label>
+        <input id="quick-price-input" name="price" type="number" min="1000" max="50000000" step="1000" value="${Number(dish.price || 10000)}" required>
+      </div>
+      <div class="quick-note-chips">
+        <button type="button" class="quick-note-chip" data-qp-delta="-10000">−10k</button>
+        <button type="button" class="quick-note-chip" data-qp-delta="-5000">−5k</button>
+        <button type="button" class="quick-note-chip" data-qp-delta="5000">+5k</button>
+        <button type="button" class="quick-note-chip" data-qp-delta="10000">+10k</button>
+        <button type="button" class="quick-note-chip" data-qp-delta="20000">+20k</button>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="button quiet" data-close="quick-price-dialog">Hủy</button>
+        <button type="submit" class="button primary">Cập nhật giá</button>
+      </div>
+    </form>
+  `;
+
+  dialogEl.addEventListener('click', ev => {
+    const deltaBtn = ev.target.closest('[data-qp-delta]');
+    if (deltaBtn) {
+      const inp = dialogEl.querySelector('#quick-price-input');
+      if (inp) {
+        const next = Math.max(1000, Math.round((Number(inp.value || 0) + Number(deltaBtn.dataset.qpDelta || 0)) / 1000) * 1000);
+        inp.value = String(next);
+      }
+    }
+  });
+
+  dialogEl.addEventListener('submit', ev => {
+    ev.preventDefault();
+    const nextPrice = Math.round(Number(dialogEl.querySelector('#quick-price-input')?.value || 0));
+    if (!Number.isFinite(nextPrice) || nextPrice < 1000 || nextPrice > 50000000) {
+      toast('Giá món hợp lệ từ 1.000₫ đến 50.000.000₫', 'error');
+      return;
+    }
+    const all = getMenuItems();
+    const target = all.find(x => x.id === dishId);
+    if (!target) return;
+    const prevPrice = Number(target.price || 0);
+    target.price = nextPrice;
+    setStore('menuItems', all);
+    appData.menuItems = all;
+    if (typeof updateMenuRemote === 'function') updateMenuRemote(target).catch(console.warn);
+    closeDialogSafe(dialogEl);
+    applyMenuFilters(`[data-quick-price="${dishId}"]`);
+    toast(`Đã đổi giá "${target.name}": ${money(prevPrice)} → ${money(nextPrice)}`, {
+      tone: 'success',
+      actionLabel: 'Hoàn tác',
+      onAction: () => {
+        const cur = getMenuItems();
+        const item = cur.find(x => x.id === dishId);
+        if (item) {
+          item.price = prevPrice;
+          setStore('menuItems', cur);
+          appData.menuItems = cur;
+          if (typeof updateMenuRemote === 'function') updateMenuRemote(item).catch(console.warn);
+          applyMenuFilters();
+          toast(`Đã hoàn tác giá "${item.name}" về ${money(prevPrice)}`, 'info');
+        }
+      }
+    });
+  });
+
+  document.body.append(dialogEl);
+  openDialogSafe(dialogEl, triggerEl ? { returnFocusTo: triggerEl } : {});
+  const inp = dialogEl.querySelector('#quick-price-input');
+  inp?.focus?.();
+  inp?.select?.();
+}
+
+function openDishModal(dish = null, triggerEl = null) {
   const dialog = document.querySelector('#dish-dialog');
   const form = document.querySelector('#add-dish-form');
   const title = document.querySelector('#dialog-title');
@@ -238,7 +343,7 @@ function openDishModal(dish = null) {
     if (tagsInput) tagsInput.value = '';
   }
 
-  openDialogSafe(dialog);
+  openDialogSafe(dialog, triggerEl ? { returnFocusTo: triggerEl } : {});
   nameInput?.focus?.();
 }
 
@@ -459,7 +564,12 @@ document.addEventListener('click', async e => {
   if (!b) return;
 
   if (b.id === 'btn-open-add-dish') {
-    openDishModal(null);
+    openDishModal(null, b);
+    return;
+  }
+
+  if (b.dataset.quickPrice) {
+    openQuickPriceDialog(b.dataset.quickPrice, b);
     return;
   }
 
@@ -523,31 +633,36 @@ document.addEventListener('click', async e => {
   if (b.dataset.editDish) {
     const items = getMenuItems();
     const item = items.find(x => x.id === b.dataset.editDish);
-    if (item) openDishModal(item);
+    if (item) openDishModal(item, b);
     return;
   }
 
   if (b.dataset.dupDish) {
-    const items = getMenuItems();
-    const src = items.find(x => x.id === b.dataset.dupDish);
-    if (!src) return;
-    let copyName = `${src.name} (Bản sao)`;
-    let suffix = 2;
-    while (items.some(x => String(x.name || '').toLowerCase() === copyName.toLowerCase())) {
-      copyName = `${src.name} (Bản sao ${suffix++})`;
-    }
-    const copy = {
-      ...JSON.parse(JSON.stringify(src)),
-      id: uid('m'),
-      name: copyName,
-      orders: 0
+    const dupId = b.dataset.dupDish;
+    const run = async () => {
+      const items = getMenuItems();
+      const src = items.find(x => x.id === dupId);
+      if (!src) return;
+      let copyName = `${src.name} (Bản sao)`;
+      let suffix = 2;
+      while (items.some(x => String(x.name || '').toLowerCase() === copyName.toLowerCase())) {
+        copyName = `${src.name} (Bản sao ${suffix++})`;
+      }
+      const copy = {
+        ...JSON.parse(JSON.stringify(src)),
+        id: uid('m'),
+        name: copyName,
+        orders: 0
+      };
+      items.unshift(copy);
+      setStore('menuItems', items);
+      appData.menuItems = items;
+      if (typeof createMenuItemRemote === 'function') await createMenuItemRemote(copy).catch(console.warn);
+      applyMenuFilters();
+      toast(`Đã nhân bản món "${copy.name}"`);
     };
-    items.unshift(copy);
-    setStore('menuItems', items);
-    appData.menuItems = items;
-    if (typeof createMenuItemRemote === 'function') createMenuItemRemote(copy).catch(console.warn);
-    applyMenuFilters();
-    toast(`Đã nhân bản món "${copy.name}"`);
+    if (typeof withBusyAction === 'function') await withBusyAction(b, run);
+    else await run();
     return;
   }
 
@@ -589,7 +704,7 @@ document.addEventListener('click', async e => {
     return;
   }
 
-  if (b.id === 'btn-reset-menu-filters') {
+  if (b.id === 'btn-reset-menu-filters' || b.dataset.resetMenuFilters) {
     const searchInput = document.querySelector('#manager-menu-search');
     const catSelect = document.querySelector('#manager-menu-category-filter');
     const statusSelect = document.querySelector('#manager-menu-status-filter');

@@ -246,10 +246,20 @@ function hydrateDinerProfileUI() {
   const resetBtn = document.querySelector('#btn-reset-taste-profile');
   if (resetBtn) resetBtn.hidden = !(profile.taste || profile.avoid);
 
+  const quickTasteBtn = document.querySelector('#btn-quick-saved-taste');
+  if (quickTasteBtn) {
+    if (profile.taste) {
+      quickTasteBtn.textContent = `✦ Gợi ý nhanh (${profile.taste})`;
+      quickTasteBtn.hidden = false;
+    } else {
+      quickTasteBtn.hidden = true;
+    }
+  }
+
   const activePill = document.querySelector('#active-allergen-pill');
   if (activePill) {
     if (profile.avoid) {
-      activePill.textContent = `⚠ Đang cảnh báo tránh: ${profile.avoid}`;
+      activePill.textContent = `⚠ Đang tránh: ${profile.avoid} · Sửa`;
       activePill.hidden = false;
     } else {
       activePill.hidden = true;
@@ -285,6 +295,11 @@ function dinerMenuPage() {
     tableKicker.innerHTML = browseOnly
       ? `Thực đơn tham khảo · <button type="button" class="link-button" data-action="open-table-picker" style="font-size:.75rem;text-transform:none;letter-spacing:0;">Chọn bàn ngồi</button>`
       : `Thực đơn tại Bàn ${escapeHtml(table)} · <button type="button" class="link-button" data-action="open-table-picker" style="font-size:.75rem;text-transform:none;letter-spacing:0;">Đổi bàn</button>`;
+  }
+
+  const bellBtn = document.querySelector('#btn-menu-service-bell');
+  if (bellBtn) {
+    bellBtn.hidden = browseOnly;
   }
 
   const searchInput = document.querySelector('#menu-search');
@@ -600,6 +615,55 @@ function handleAddDishWithTableCheck(menuId, qty = 1, note = '', restoreFocusSel
   }
 }
 
+function openMenuServiceBellDialog(table) {
+  if (!document?.body || typeof document.createElement !== 'function') return;
+  document.querySelector('#menu-service-bell-dialog')?.remove();
+  const options = [
+    { key: 'Thêm nước lọc / đá', icon: '💧' },
+    { key: 'Thêm khăn giấy', icon: '🧻' },
+    { key: 'Thêm chén đũa / muỗng', icon: '🥢' },
+    { key: 'Cần nhân viên hỗ trợ tại bàn', icon: '🙋' }
+  ];
+  const calls = typeof getServiceCalls === 'function' ? getServiceCalls() : [];
+  const openSet = new Set(calls.filter(c => c.table === table && c.status === 'open').map(c => c.reason));
+
+  const dialogEl = document.createElement('dialog');
+  dialogEl.id = 'menu-service-bell-dialog';
+  dialogEl.className = 'table-picker-dialog';
+  dialogEl.dataset.ephemeral = 'true';
+  dialogEl.setAttribute('aria-labelledby', 'menu-bell-title');
+  dialogEl.innerHTML = `
+    <div class="dialog-head">
+      <h2 id="menu-bell-title">🛎️ Gọi phục vụ · Bàn ${escapeHtml(table)}</h2>
+      <button type="button" class="icon-button" data-close="menu-service-bell-dialog" aria-label="Đóng">×</button>
+    </div>
+    <div class="dialog-body">
+      <p style="margin:0 0 10px;color:var(--muted);font-size:.86rem;">Chọn yêu cầu cần hỗ trợ — nhân viên phục vụ sẽ tới Bàn ${escapeHtml(table)} ngay.</p>
+      <div class="quick-note-chips" role="group" aria-label="Chọn yêu cầu gọi phục vụ">
+        ${options.map(opt => {
+          const sent = openSet.has(opt.key);
+          return `<button type="button" class="quick-note-chip ${sent ? 'active' : ''}" data-menu-bell-reason="${escapeHtml(opt.key)}" aria-pressed="${sent ? 'true' : 'false'}">${opt.icon} ${escapeHtml(opt.key)}${sent ? ' · ✓ Đã gọi' : ''}</button>`;
+        }).join('')}
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="button quiet" data-close="menu-service-bell-dialog">Đóng</button>
+      </div>
+    </div>
+  `;
+  dialogEl.addEventListener?.('click', ev => {
+    const btn = ev.target?.closest?.('[data-menu-bell-reason]');
+    if (!btn) return;
+    const reason = btn.dataset.menuBellReason;
+    if (typeof sendServiceCall === 'function') {
+      sendServiceCall(table, reason);
+      toast(`🛎️ Đã gửi yêu cầu "${reason}" cho nhân viên Bàn ${table}`);
+      if (typeof closeDialogSafe === 'function') closeDialogSafe(dialogEl);
+    }
+  });
+  document.body.append(dialogEl);
+  if (typeof openDialogSafe === 'function') openDialogSafe(dialogEl);
+}
+
 document.addEventListener('click', e => {
   const b = e.target.closest('button, a');
   if (!b) return;
@@ -607,6 +671,36 @@ document.addEventListener('click', e => {
   if (b.dataset.action === 'open-table-picker') {
     if (typeof showTablePickerDialog === 'function') {
       showTablePickerDialog({ onSelect: () => dinerMenuPage() });
+    }
+    return;
+  }
+
+  if (b.dataset.action === 'quick-service-bell') {
+    const browseOnly = typeof isBrowseOnlyMode === 'function' ? isBrowseOnlyMode() : false;
+    if (browseOnly && typeof showTablePickerDialog === 'function') {
+      showTablePickerDialog({ onSelect: () => dinerMenuPage() });
+      return;
+    }
+    const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
+    openMenuServiceBellDialog(table);
+    return;
+  }
+
+  if (b.dataset.action === 'focus-allergen-input') {
+    const input = document.querySelector('#taste-avoid');
+    if (input) {
+      input.scrollIntoView?.({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth', block: 'center' });
+      input.focus?.();
+    }
+    return;
+  }
+
+  if (b.dataset.action === 'quick-saved-taste') {
+    const form = document.querySelector('#taste-form');
+    if (form) {
+      runTasteAI(form, false);
+      const panel = document.querySelector('#taste-panel');
+      panel?.scrollIntoView?.({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth', block: 'nearest' });
     }
     return;
   }

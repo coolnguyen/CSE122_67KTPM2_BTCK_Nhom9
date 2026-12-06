@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Chi tiết món ăn và tùy chỉnh - MenuMind.">
     <title>Chi tiết món · MenuMind</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23176b5b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-size='18' font-weight='800' fill='%23fff'%3EM%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="../css/common.css">
     <link rel="stylesheet" href="../css/header.css">
     <link rel="stylesheet" href="../css/diner-dish-detail.css">
@@ -46,7 +47,7 @@
         <div id="dish-detail-container" class="detail-layout">
             <article class="detail-card">
                 <div class="detail-visual tone-1" id="detail-visual">
-                    <img class="detail-photo" id="dish-img" src="" alt="Hình minh họa món ăn" width="720" height="480">
+                    <img class="detail-photo" id="dish-img" alt="Hình minh họa món ăn" width="720" height="480" hidden>
                     <span class="dish-fallback" id="dish-fallback" hidden aria-hidden="true">🍽️</span>
                     <div>
                         <small id="dish-category">Đang tải...</small>
@@ -71,7 +72,7 @@
             </article>
 
             <form id="dish-form" class="order-panel" data-price="0">
-                <p class="kicker">Tùy chỉnh món</p>
+                <p class="kicker" id="dish-table-kicker">Tùy chỉnh món</p>
                 <h2 id="dish-price">—</h2>
                 <input type="hidden" name="menuId" id="dish-menuId" value="">
                 <fieldset>
@@ -82,12 +83,12 @@
                         <button type="button" data-step="1" aria-label="Tăng 1 phần">+</button>
                     </div>
                 </fieldset>
-                <label>
-                    Ghi chú cho bếp (tùy chọn)
+                <div class="dish-note-field">
+                    <label for="dish-note">Ghi chú cho bếp (tùy chọn)</label>
                     <textarea id="dish-note" name="note" rows="3" maxlength="120" placeholder="Ví dụ: không hành, ít cay, sốt để riêng..."></textarea>
                     <div id="dish-quick-notes" class="quick-note-chips" role="group" aria-label="Chọn nhanh ghi chú cho bếp"></div>
                     <small>Nếu có dị ứng thực phẩm nghiêm trọng, vui lòng báo thêm với nhân viên phục vụ.</small>
-                </label>
+                </div>
                 <div class="order-total">
                     <span>Tạm tính</span>
                     <strong id="dish-total">—</strong>

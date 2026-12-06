@@ -11,6 +11,9 @@ const DEFAULT_SETTINGS = {
   currency: 'VND',
   serviceFeeRate: 5,
   vatRate: 0,
+  bankName: '',
+  bankAccount: '',
+  bankHolder: '',
   alerts: true,
   alertTime: 15,
   dark: false,
@@ -54,6 +57,9 @@ function populateSettingsForm(cfg) {
   const currencySelect = document.querySelector('#setting-currency');
   const serviceFeeInput = document.querySelector('#setting-service-fee');
   const vatInput = document.querySelector('#setting-vat-rate');
+  const bankNameInput = document.querySelector('#setting-bank-name');
+  const bankAccountInput = document.querySelector('#setting-bank-account');
+  const bankHolderInput = document.querySelector('#setting-bank-holder');
   const alertsInput = document.querySelector('#setting-alerts');
   const alertTimeInput = document.querySelector('#setting-alert-time');
   const darkInput = document.querySelector('#setting-dark');
@@ -64,6 +70,9 @@ function populateSettingsForm(cfg) {
   if (currencySelect) currencySelect.value = merged.currency;
   if (serviceFeeInput) serviceFeeInput.value = merged.serviceFeeRate;
   if (vatInput) vatInput.value = merged.vatRate;
+  if (bankNameInput) bankNameInput.value = merged.bankName || '';
+  if (bankAccountInput) bankAccountInput.value = merged.bankAccount || '';
+  if (bankHolderInput) bankHolderInput.value = merged.bankHolder || '';
   if (alertsInput) alertsInput.checked = Boolean(merged.alerts);
   if (alertTimeInput) alertTimeInput.value = merged.alertTime;
   if (darkInput) darkInput.checked = Boolean(merged.dark);
@@ -178,6 +187,9 @@ document.addEventListener('submit', async e => {
   const alertTime = parseInt(fd.get('alertTime'), 10);
   const serviceFeeRate = Number(fd.get('serviceFeeRate'));
   const vatRate = Number(fd.get('vatRate'));
+  const bankName = String(fd.get('bankName') || '').trim();
+  const bankAccount = String(fd.get('bankAccount') || '').trim();
+  const bankHolder = String(fd.get('bankHolder') || '').trim();
   const currency = String(fd.get('currency') || 'VND');
   const alerts = fd.has('alerts');
   const dark = fd.has('dark');
@@ -240,12 +252,18 @@ document.addEventListener('submit', async e => {
   }
 
   try {
+    const prevSettings = getSystemSettings();
+    const ratesChanged = Number(prevSettings.serviceFeeRate) !== serviceFeeRate || Number(prevSettings.vatRate) !== vatRate;
+
     const updatedSettings = {
       name,
       phone,
       currency,
       serviceFeeRate,
       vatRate,
+      bankName,
+      bankAccount,
+      bankHolder,
       alerts,
       alertTime,
       dark,
@@ -258,7 +276,23 @@ document.addEventListener('submit', async e => {
     updateBillingPreview();
     setSettingsDirty(false);
 
-    toast('Đã lưu cấu hình hệ thống và đồng bộ sang toàn bộ các màn hình!');
+    let recalculatedCount = 0;
+    if (ratesChanged && typeof recalculatePendingPayment === 'function') {
+      const pendingTables = [...new Set(
+        getStore('payments', [])
+          .filter(p => p && p.status === 'pending' && p.table_code)
+          .map(p => p.table_code)
+      )];
+      pendingTables.forEach(code => {
+        if (recalculatePendingPayment(code)) recalculatedCount += 1;
+      });
+    }
+
+    toast(
+      recalculatedCount > 0
+        ? `Đã lưu cấu hình & tự tính lại ${recalculatedCount} phiếu chờ thanh toán (biên lai đã chốt giữ nguyên)!`
+        : 'Đã lưu cấu hình hệ thống và đồng bộ sang toàn bộ các màn hình!'
+    );
   } catch (error) {
     toast(`Không thể lưu cấu hình: ${error.message}`, 'error');
   } finally {
@@ -312,14 +346,34 @@ document.addEventListener('click', async e => {
       : true;
     if (!confirmed) return;
 
+    const prevSettings = getSystemSettings();
     const resetCfg = typeof resetSettingsOnly === 'function' ? resetSettingsOnly() : DEFAULT_SETTINGS;
     populateSettingsForm(resetCfg || DEFAULT_SETTINGS);
     applySystemSettingsToDOM();
+
+    let recalculatedCount = 0;
+    const ratesChanged = Number(prevSettings.serviceFeeRate) !== Number((resetCfg || DEFAULT_SETTINGS).serviceFeeRate)
+      || Number(prevSettings.vatRate) !== Number((resetCfg || DEFAULT_SETTINGS).vatRate);
+    if (ratesChanged && typeof recalculatePendingPayment === 'function') {
+      const pendingTables = [...new Set(
+        getStore('payments', [])
+          .filter(p => p && p.status === 'pending' && p.table_code)
+          .map(p => p.table_code)
+      )];
+      pendingTables.forEach(code => {
+        if (recalculatePendingPayment(code)) recalculatedCount += 1;
+      });
+    }
+
     document.querySelectorAll('.field-error').forEach(el => {
       el.textContent = '';
       el.classList.remove('active');
     });
-    toast('Đã đặt lại cài đặt hiển thị về mặc định (dữ liệu vận hành được giữ nguyên)');
+    toast(
+      recalculatedCount > 0
+        ? `Đã đặt lại cài đặt mặc định & cập nhật ${recalculatedCount} phiếu chờ thanh toán (dữ liệu vận hành được giữ nguyên)`
+        : 'Đã đặt lại cài đặt hiển thị về mặc định (dữ liệu vận hành được giữ nguyên)'
+    );
     return;
   }
 

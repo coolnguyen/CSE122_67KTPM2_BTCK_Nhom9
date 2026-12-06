@@ -155,6 +155,15 @@ function orderCard(o, activeIdx = -1) {
   `;
 }
 
+function orderMatchesStation(order, stationFilter, menuItems) {
+  if (!stationFilter || stationFilter === 'all') return true;
+  return (order.items || []).some(it => {
+    if (it.voided) return false;
+    const m = menuItems.find(x => x.id === it.menuId);
+    return getStationForCategory(m?.category) === stationFilter;
+  });
+}
+
 function kitchenBoardPageV2() {
   const orders = getStore('orders', appData.orders || []);
   const menuItems = getStore('menuItems', appData.menuItems || []);
@@ -173,14 +182,7 @@ function kitchenBoardPageV2() {
   const activeAll = sorted.filter(o => !['served', 'cancelled'].includes(o.status));
   const filteredActive = activeAll.filter(o => {
     if (statusFilter !== 'all' && o.status !== statusFilter) return false;
-    if (stationFilter !== 'all') {
-      const hasStationItem = (o.items || []).some(it => {
-        if (it.voided) return false;
-        const m = menuItems.find(x => x.id === it.menuId);
-        return getStationForCategory(m?.category) === stationFilter;
-      });
-      if (!hasStationItem) return false;
-    }
+    if (!orderMatchesStation(o, stationFilter, menuItems)) return false;
     if (q) {
       const dishNames = (o.items || []).map(it => menuItems.find(x => x.id === it.menuId)?.name || it.name || '').join(' ');
       const hay = `${o.id} Bàn ${o.table} ${o.note || ''} ${o.kitchenNote || ''} ${dishNames}`;
@@ -204,6 +206,8 @@ function kitchenBoardPageV2() {
   const newCount = orders.filter(o => o.status === 'new').length;
   const cookingCount = orders.filter(o => o.status === 'cooking').length;
   const readyCount = orders.filter(o => o.status === 'ready').length;
+  const stationNewCount = orders.filter(o => o.status === 'new' && orderMatchesStation(o, stationFilter, menuItems)).length;
+  const stationReadyCount = orders.filter(o => o.status === 'ready' && orderMatchesStation(o, stationFilter, menuItems)).length;
   const muted = typeof isSoundMuted === 'function' ? isSoundMuted() : false;
 
   const allDay = buildKitchenAllDaySummary(orders, menuItems);
@@ -240,6 +244,7 @@ function kitchenBoardPageV2() {
   if (typeof registerPageShortcuts === 'function') {
     registerPageShortcuts([
       { keys: '1 – 9', desc: 'Đẩy trạng thái nhanh cho thẻ đơn số 1–9 (có Hoàn tác)' },
+      { keys: 'Shift + 1 – 9', desc: 'Bật / Tắt gắn cờ ưu tiên cho thẻ đơn số 1–9' },
       { keys: 'M', desc: 'Bật / Tắt tiếng chuông báo đơn mới' },
       { keys: 'A / N / C / R', desc: 'Lọc nhanh: Tất cả / Mới nhận / Đang nấu / Chờ phục vụ' },
       { keys: '/', desc: 'Tìm nhanh mã đơn, số bàn hoặc tên món' }
@@ -247,24 +252,13 @@ function kitchenBoardPageV2() {
   }
 
   const wrapper = document.querySelector('#kitchen-board-wrapper');
-  if (wrapper) {
+  if (!wrapper) return;
+
+  // Tách khung thanh tìm kiếm cố định để không bao giờ mất con trỏ hoặc bộ gõ tiếng Việt IME khi tìm kiếm
+  if (!wrapper.querySelector('#kitchen-board-toolbar')) {
     wrapper.innerHTML = `
-      ${pageHead(
-        'Hàng đợi trực tiếp · Thời gian thực',
-        'Bảng điều phối bếp',
-        'Tích trực tiếp từng món trên thẻ, gom món nấu hàng loạt hoặc bấm phím 1–9 để đẩy nhanh tiến độ.',
-        `<button type="button" id="kitchen-mute-btn" class="button quiet" data-action="toggle-sound" aria-pressed="${muted ? 'true' : 'false'}" title="Bật/Tắt chuông báo đơn mới (Phím M)">${muted ? '🔇 Đang tắt chuông' : '🔔 Chuông bật'}</button>
-        ${newCount > 0 ? `<button type="button" class="button primary" data-action="batch-accept-new">✓ Nhận nấu tất cả (${newCount})</button>` : ''}
-        ${readyCount > 0 ? `<button type="button" class="button quiet" data-action="batch-serve-ready">🍽️ Giao tất cả (${readyCount})</button>` : ''}
-        <button type="button" class="button quiet" data-action="refresh-board">↻ Làm mới</button>`
-      )}
-      <section class="metric-strip">
-        <div><span>Chưa thực hiện</span><strong>${newCount}</strong></div>
-        <div><span>Đang chế biến</span><strong>${cookingCount}</strong></div>
-        <div><span>Chờ phục vụ</span><strong>${readyCount}</strong></div>
-        <div><span>Chờ trung bình</span><strong>${avgWait}′</strong></div>
-      </section>
-      <section class="kitchen-filter-toolbar" aria-label="Tìm kiếm và lọc trạm bếp">
+      <div id="kitchen-board-head"></div>
+      <section class="kitchen-filter-toolbar" id="kitchen-board-toolbar" aria-label="Tìm kiếm và lọc trạm bếp">
         <label class="search-field" style="flex:1 1 220px;">
           <span class="sr-only">Tìm đơn theo bàn, mã hoặc món</span>
           <span aria-hidden="true">⌕</span>
@@ -272,34 +266,82 @@ function kitchenBoardPageV2() {
         </label>
         <label class="compact-field">Trạng thái
           <select id="kitchen-status-filter">
-            <option value="all" ${statusFilter === 'all' ? 'selected' : ''}>Tất cả (${activeAll.length})</option>
-            <option value="new" ${statusFilter === 'new' ? 'selected' : ''}>Mới nhận (${newCount})</option>
-            <option value="cooking" ${statusFilter === 'cooking' ? 'selected' : ''}>Đang nấu (${cookingCount})</option>
-            <option value="ready" ${statusFilter === 'ready' ? 'selected' : ''}>Chờ phục vụ (${readyCount})</option>
+            <option value="all">Tất cả</option>
+            <option value="new">Mới nhận</option>
+            <option value="cooking">Đang nấu</option>
+            <option value="ready">Chờ phục vụ</option>
           </select>
         </label>
         <label class="compact-field">Trạm bếp
           <select id="kitchen-station-filter">
-            <option value="all" ${stationFilter === 'all' ? 'selected' : ''}>Tất cả trạm</option>
-            <option value="hot" ${stationFilter === 'hot' ? 'selected' : ''}>🔥 Bếp nóng (Món chính)</option>
-            <option value="cold-veg" ${stationFilter === 'cold-veg' ? 'selected' : ''}>🥗 Khai vị &amp; Chay</option>
-            <option value="bar" ${stationFilter === 'bar' ? 'selected' : ''}>🍹 Quầy đồ uống &amp; Tráng miệng</option>
+            <option value="all">Tất cả trạm</option>
+            <option value="hot">🔥 Bếp nóng (Món chính)</option>
+            <option value="cold-veg">🥗 Khai vị &amp; Chay</option>
+            <option value="bar">🍹 Quầy đồ uống &amp; Tráng miệng</option>
           </select>
         </label>
         <label class="compact-field">Hiển thị
           <select id="kitchen-limit">
-            <option value="3" ${limit === '3' ? 'selected' : ''}>3 đơn</option>
-            <option value="6" ${limit === '6' ? 'selected' : ''}>6 đơn</option>
-            <option value="all" ${limit === 'all' ? 'selected' : ''}>Tất cả</option>
+            <option value="3">3 đơn</option>
+            <option value="6">6 đơn</option>
+            <option value="all">Tất cả</option>
           </select>
         </label>
       </section>
+      <div id="kitchen-board-body"></div>
+    `;
+  }
+
+  const headHost = wrapper.querySelector('#kitchen-board-head');
+  if (headHost) {
+    const scopeSuffix = stationFilter !== 'all' ? ' (trạm lọc)' : '';
+    headHost.innerHTML = `
+      ${pageHead(
+        'Hàng đợi trực tiếp · Thời gian thực',
+        'Bảng điều phối bếp',
+        'Tích trực tiếp từng món trên thẻ, gom món nấu hàng loạt hoặc bấm phím 1–9 (Shift+1–9 để ưu tiên).',
+        `<button type="button" id="kitchen-mute-btn" class="button quiet" data-action="toggle-sound" aria-pressed="${muted ? 'true' : 'false'}" title="Bật/Tắt chuông báo đơn mới (Phím M)">${muted ? '🔇 Đang tắt chuông' : '🔔 Chuông bật'}</button>
+        ${stationNewCount > 0 ? `<button type="button" class="button primary" data-action="batch-accept-new">✓ Nhận nấu${scopeSuffix} (${stationNewCount})</button>` : ''}
+        ${stationReadyCount > 0 ? `<button type="button" class="button quiet" data-action="batch-serve-ready">🍽️ Giao bàn${scopeSuffix} (${stationReadyCount})</button>` : ''}
+        <button type="button" class="button quiet" data-action="refresh-board">↻ Làm mới</button>`
+      )}
+      <section class="metric-strip">
+        <div><span>Chưa thực hiện</span><strong>${newCount}</strong></div>
+        <div><span>Đang chế biến</span><strong>${cookingCount}</strong></div>
+        <div><span>Chờ phục vụ</span><strong>${readyCount}</strong></div>
+        <div><span>Chờ trung bình</span><strong data-live-avg-wait="1">${avgWait} phút</strong></div>
+      </section>
+    `;
+  }
+
+  // Đồng bộ giá trị các điều khiển thanh công cụ mà không thay thế nút input đang nhập liệu
+  const searchEl = wrapper.querySelector('#kitchen-search');
+  if (searchEl && document.activeElement !== searchEl) searchEl.value = q;
+  const statusSel = wrapper.querySelector('#kitchen-status-filter');
+  if (statusSel) {
+    const opts = statusSel.options;
+    if (opts && opts.length >= 4) {
+      opts[0].textContent = `Tất cả (${activeAll.length})`;
+      opts[1].textContent = `Mới nhận (${newCount})`;
+      opts[2].textContent = `Đang nấu (${cookingCount})`;
+      opts[3].textContent = `Chờ phục vụ (${readyCount})`;
+    }
+    statusSel.value = statusFilter;
+  }
+  const stationSel = wrapper.querySelector('#kitchen-station-filter');
+  if (stationSel) stationSel.value = stationFilter;
+  const limitSel = wrapper.querySelector('#kitchen-limit');
+  if (limitSel) limitSel.value = limit;
+
+  const bodyHost = wrapper.querySelector('#kitchen-board-body');
+  if (bodyHost) {
+    bodyHost.innerHTML = `
       ${allDayHtml}
       ${filterBanner}
       <section class="queue-section">
         <div class="section-title compact">
           <div>
-            <p class="kicker">Cần xử lý trước · Nhấn phím 1–9 để đẩy nhanh</p>
+            <p class="kicker">Cần xử lý trước · Nhấn phím 1–9 để đẩy nhanh, Shift+1–9 để ưu tiên</p>
             <h2>Đơn đang hoạt động · ${visibleActive.length}/${activeAll.length}</h2>
           </div>
         </div>
@@ -394,6 +436,23 @@ async function bumpOrderWithUndo(orderId, direction = 'next', btn = null) {
   else await run();
 }
 
+async function toggleOrderPriority(orderId, btn = null) {
+  const run = async () => {
+    const orders = getStore('orders', appData.orders || []);
+    const o = orders.find(x => x.id === orderId);
+    if (!o) return;
+    o.priority = !o.priority;
+    o.updatedAt = new Date().toISOString();
+    setStore('orders', orders, false, { tableCode: o.table });
+    if (typeof updateOrderRemote === 'function') await updateOrderRemote(o).catch(console.warn);
+    kitchenBoardPageV2();
+    if (btn) document.querySelector(`[data-toggle-priority="${orderId}"]`)?.focus?.();
+    toast(o.priority ? `Đã gắn cờ ưu tiên đơn ${o.id} (Bàn ${o.table})` : `Đã bỏ ưu tiên đơn ${o.id}`);
+  };
+  if (btn && typeof withBusyAction === 'function') await withBusyAction(btn, run);
+  else await run();
+}
+
 document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -425,65 +484,86 @@ document.addEventListener('click', async e => {
   }
 
   if (b.dataset.action === 'batch-accept-new') {
-    const orders = getStore('orders', appData.orders || []);
-    const targets = orders.filter(o => o.status === 'new');
-    if (!targets.length) return;
-    const snapshots = targets.map(o => ({ id: o.id, status: o.status }));
-    targets.forEach(o => {
-      o.status = 'cooking';
-      o.updatedAt = new Date().toISOString();
-      if (typeof updateOrderRemote === 'function') updateOrderRemote(o).catch(console.warn);
-    });
-    setStore('orders', orders);
-    kitchenBoardPageV2();
-    const tablesText = targets.map(o => o.table).join(', ');
-    if (typeof announceSR === 'function') announceSR(`Đã nhận nấu ${targets.length} đơn cho các bàn ${tablesText}`);
-    toast(`Đã nhận nấu hàng loạt ${targets.length} đơn mới (Bàn ${tablesText})`, {
-      tone: 'success',
-      duration: 6000,
-      actionLabel: 'Hoàn tác',
-      onAction: () => {
-        const fresh = getStore('orders', appData.orders || []);
-        snapshots.forEach(s => {
-          const item = fresh.find(x => x.id === s.id);
-          if (item) item.status = s.status;
-        });
-        setStore('orders', fresh);
-        kitchenBoardPageV2();
-        toast('Đã hoàn tác thao tác nhận nấu hàng loạt', 'info');
-      }
-    });
+    const run = async () => {
+      const orders = getStore('orders', appData.orders || []);
+      const menuItems = getStore('menuItems', appData.menuItems || []);
+      const { stationFilter } = getKitchenFilterState();
+      const targets = orders.filter(o => o.status === 'new' && orderMatchesStation(o, stationFilter, menuItems));
+      if (!targets.length) return;
+      const snapshots = targets.map(o => ({ id: o.id, status: o.status }));
+      targets.forEach(o => {
+        o.status = 'cooking';
+        o.updatedAt = new Date().toISOString();
+        if (typeof updateOrderRemote === 'function') updateOrderRemote(o).catch(console.warn);
+      });
+      setStore('orders', orders);
+      kitchenBoardPageV2();
+      const tablesText = targets.map(o => o.table).join(', ');
+      if (typeof announceSR === 'function') announceSR(`Đã nhận nấu ${targets.length} đơn cho các bàn ${tablesText}`);
+      toast(`Đã nhận nấu hàng loạt ${targets.length} đơn mới (Bàn ${tablesText})`, {
+        tone: 'success',
+        duration: 6000,
+        actionLabel: 'Hoàn tác',
+        onAction: () => {
+          const fresh = getStore('orders', appData.orders || []);
+          snapshots.forEach(s => {
+            const item = fresh.find(x => x.id === s.id);
+            if (item) {
+              item.status = s.status;
+              item.updatedAt = new Date().toISOString();
+              if (typeof updateOrderRemote === 'function') updateOrderRemote(item).catch(console.warn);
+            }
+          });
+          setStore('orders', fresh);
+          kitchenBoardPageV2();
+          toast('Đã hoàn tác thao tác nhận nấu hàng loạt', 'info');
+        }
+      });
+    };
+    if (typeof withBusyAction === 'function') await withBusyAction(b, run);
+    else await run();
     return;
   }
 
   if (b.dataset.action === 'batch-serve-ready') {
-    const orders = getStore('orders', appData.orders || []);
-    const targets = orders.filter(o => o.status === 'ready');
-    if (!targets.length) return;
-    const snapshots = targets.map(o => ({ id: o.id, status: o.status, wait: o.wait }));
-    targets.forEach(o => {
-      o.status = 'served';
-      o.wait = getOrderWait(o);
-      o.updatedAt = new Date().toISOString();
-      if (typeof updateOrderRemote === 'function') updateOrderRemote(o).catch(console.warn);
-    });
-    setStore('orders', orders);
-    kitchenBoardPageV2();
-    toast(`Đã xác nhận giao bàn ${targets.length} đơn Chờ phục vụ`, {
-      tone: 'success',
-      duration: 6000,
-      actionLabel: 'Hoàn tác',
-      onAction: () => {
-        const fresh = getStore('orders', appData.orders || []);
-        snapshots.forEach(s => {
-          const item = fresh.find(x => x.id === s.id);
-          if (item) { item.status = s.status; item.wait = s.wait; }
-        });
-        setStore('orders', fresh);
-        kitchenBoardPageV2();
-        toast('Đã hoàn tác thao tác giao bàn hàng loạt', 'info');
-      }
-    });
+    const run = async () => {
+      const orders = getStore('orders', appData.orders || []);
+      const menuItems = getStore('menuItems', appData.menuItems || []);
+      const { stationFilter } = getKitchenFilterState();
+      const targets = orders.filter(o => o.status === 'ready' && orderMatchesStation(o, stationFilter, menuItems));
+      if (!targets.length) return;
+      const snapshots = targets.map(o => ({ id: o.id, status: o.status, wait: o.wait }));
+      targets.forEach(o => {
+        o.status = 'served';
+        o.wait = getOrderWait(o);
+        o.updatedAt = new Date().toISOString();
+        if (typeof updateOrderRemote === 'function') updateOrderRemote(o).catch(console.warn);
+      });
+      setStore('orders', orders);
+      kitchenBoardPageV2();
+      toast(`Đã xác nhận giao bàn ${targets.length} đơn Chờ phục vụ`, {
+        tone: 'success',
+        duration: 6000,
+        actionLabel: 'Hoàn tác',
+        onAction: () => {
+          const fresh = getStore('orders', appData.orders || []);
+          snapshots.forEach(s => {
+            const item = fresh.find(x => x.id === s.id);
+            if (item) {
+              item.status = s.status;
+              item.wait = s.wait;
+              item.updatedAt = new Date().toISOString();
+              if (typeof updateOrderRemote === 'function') updateOrderRemote(item).catch(console.warn);
+            }
+          });
+          setStore('orders', fresh);
+          kitchenBoardPageV2();
+          toast('Đã hoàn tác thao tác giao bàn hàng loạt', 'info');
+        }
+      });
+    };
+    if (typeof withBusyAction === 'function') await withBusyAction(b, run);
+    else await run();
     return;
   }
 
@@ -508,7 +588,9 @@ document.addEventListener('click', async e => {
             t.status = res.prevSnapshot.status;
             t.wait = res.prevSnapshot.wait;
             (t.items || []).forEach((it, i) => { it.done = Boolean(res.prevSnapshot.itemsDone[i]); });
+            t.updatedAt = new Date().toISOString();
             setStore('orders', fresh, false, { tableCode: t.table });
+            if (typeof updateOrderRemote === 'function') updateOrderRemote(t).catch(console.warn);
             kitchenBoardPageV2();
           }
         });
@@ -536,21 +618,7 @@ document.addEventListener('click', async e => {
   }
 
   if (b.dataset.togglePriority) {
-    const orderId = b.dataset.togglePriority;
-    const run = async () => {
-      const orders = getStore('orders', appData.orders || []);
-      const o = orders.find(x => x.id === orderId);
-      if (!o) return;
-      o.priority = !o.priority;
-      o.updatedAt = new Date().toISOString();
-      setStore('orders', orders, false, { tableCode: o.table });
-      if (typeof updateOrderRemote === 'function') await updateOrderRemote(o).catch(console.warn);
-      kitchenBoardPageV2();
-      document.querySelector(`[data-toggle-priority="${orderId}"]`)?.focus?.();
-      toast(o.priority ? `Đã gắn cờ ưu tiên đơn ${o.id} (Bàn ${o.table})` : `Đã bỏ ưu tiên đơn ${o.id}`);
-    };
-    if (typeof withBusyAction === 'function') await withBusyAction(b, run);
-    else await run();
+    await toggleOrderPriority(b.dataset.togglePriority, b);
     return;
   }
 
@@ -568,11 +636,6 @@ const debouncedKitchenSearch = typeof debounce === 'function'
   ? debounce(val => {
       sessionStorage.setItem(KITCHEN_SEARCH_KEY, String(val || '').trim());
       kitchenBoardPageV2();
-      const inp = document.querySelector('#kitchen-search');
-      if (inp) {
-        inp.focus?.();
-        inp.setSelectionRange?.(inp.value.length, inp.value.length);
-      }
     }, 180)
   : val => {
       sessionStorage.setItem(KITCHEN_SEARCH_KEY, String(val || '').trim());
@@ -601,12 +664,21 @@ document.addEventListener('change', e => {
 });
 
 document.addEventListener('keydown', e => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (typeof isTypingTarget === 'function' && isTypingTarget(e.target)) return;
   if (document.querySelector('dialog[open]')) return;
 
   const key = String(e.key || '');
-  if (/^[1-9]$/.test(key)) {
+  const digitCodeMatch = /^Digit([1-9])$/.exec(String(e.code || ''));
+  if (e.shiftKey && digitCodeMatch) {
+    const targetId = currentVisibleActiveIds[Number(digitCodeMatch[1]) - 1];
+    if (targetId) {
+      e.preventDefault();
+      toggleOrderPriority(targetId);
+    }
+    return;
+  }
+  if (!e.shiftKey && /^[1-9]$/.test(key)) {
     const targetId = currentVisibleActiveIds[Number(key) - 1];
     if (targetId) {
       e.preventDefault();

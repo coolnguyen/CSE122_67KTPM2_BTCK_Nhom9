@@ -101,7 +101,7 @@ function syncFeedbackFilterControls(feedback) {
     const tab = btn.dataset.fbTab;
     const isActive = fbFilterState.tab === tab;
     btn.classList.toggle('active', isActive);
-    btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
     if (labels[tab]) btn.textContent = labels[tab];
   });
 }
@@ -487,28 +487,42 @@ document.addEventListener('click', async e => {
     if (!item) return;
 
     const dialog = document.querySelector('#reply-dialog');
-    const idInput = document.querySelector('#reply-feedback-id');
-    const tableEl = document.querySelector('#reply-customer-table');
-    const starsEl = document.querySelector('#reply-customer-stars');
-    const textEl = document.querySelector('#reply-customer-text');
     const messageInput = document.querySelector('#reply-message');
-    const errEl = document.querySelector('#reply-inline-error');
-
-    if (dialog && idInput && messageInput) {
-      if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
-      messageInput.removeAttribute('aria-invalid');
-      idInput.value = item.id;
-      if (tableEl) tableEl.textContent = `Bàn ${item.table || '—'}`;
-      const rating = Math.max(1, Math.min(5, Number(item.rating) || 5));
-      if (starsEl) starsEl.textContent = '★'.repeat(rating) + '☆'.repeat(5 - rating);
-      if (textEl) textEl.textContent = `“${item.text || ''}”`;
-      const savedDraft = typeof draftStore !== 'undefined' ? draftStore.get(`reply-draft:${item.id}`, '') : '';
-      messageInput.value = savedDraft || item.reply || '';
-      openDialogSafe(dialog);
-      messageInput.focus?.();
+    if (dialog && populateReplyDialog(item, feedback)) {
+      openDialogSafe(dialog, { returnFocusTo: b });
+      messageInput?.focus?.();
     }
   }
 });
+
+function populateReplyDialog(item, feedbackList = getFeedbackList()) {
+  const idInput = document.querySelector('#reply-feedback-id');
+  const tableEl = document.querySelector('#reply-customer-table');
+  const starsEl = document.querySelector('#reply-customer-stars');
+  const textEl = document.querySelector('#reply-customer-text');
+  const messageInput = document.querySelector('#reply-message');
+  const errEl = document.querySelector('#reply-inline-error');
+  const nextBtn = document.querySelector('#btn-save-reply-next');
+  if (!item || !idInput || !messageInput) return false;
+
+  if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
+  messageInput.removeAttribute('aria-invalid');
+  idInput.value = item.id;
+  if (tableEl) tableEl.textContent = `Bàn ${item.table || '—'}`;
+  const rating = Math.max(1, Math.min(5, Number(item.rating) || 5));
+  if (starsEl) starsEl.textContent = '★'.repeat(rating) + '☆'.repeat(5 - rating);
+  if (textEl) textEl.textContent = `“${item.text || ''}”`;
+  const savedDraft = typeof draftStore !== 'undefined' ? draftStore.get(`reply-draft:${item.id}`, '') : '';
+  messageInput.value = savedDraft || item.reply || '';
+
+  if (nextBtn) {
+    const remaining = sortFeedbackUrgentFirst(feedbackList)
+      .filter(f => f.id !== item.id && f.status !== 'replied' && !f.reply).length;
+    nextBtn.hidden = remaining === 0;
+    nextBtn.textContent = `Gửi & mở kế tiếp (${remaining})`;
+  }
+  return true;
+}
 
 document.addEventListener('submit', e => {
   if (e.target.id === 'theme-form') {
@@ -523,6 +537,7 @@ document.addEventListener('submit', e => {
     const msgInput = form.querySelector('#reply-message');
     const errEl = form.querySelector('#reply-inline-error');
     const replyText = msgInput?.value?.trim() || '';
+    const saveAndNext = e.submitter?.id === 'btn-save-reply-next' || e.submitter?.value === 'next';
 
     if (!id || replyText.length < 4) {
       if (errEl) {
@@ -547,6 +562,20 @@ document.addEventListener('submit', e => {
       if (typeof draftStore !== 'undefined') draftStore.clear(`reply-draft:${id}`);
 
       feedbackPage();
+
+      if (saveAndNext) {
+        const nextUnreplied = sortFeedbackUrgentFirst(feedback)
+          .find(f => f.id !== id && f.status !== 'replied' && !f.reply);
+        if (nextUnreplied && populateReplyDialog(nextUnreplied, feedback)) {
+          msgInput?.focus?.();
+          toast(`Đã gửi phản hồi Bàn ${item.table} — đang mở tiếp Bàn ${nextUnreplied.table}`);
+          return;
+        }
+        closeDialogSafe(document.querySelector('#reply-dialog'));
+        toast('✓ Đã trả lời hết toàn bộ phản hồi chưa xử lý!');
+        return;
+      }
+
       closeDialogSafe(document.querySelector('#reply-dialog'));
       toast(`Đã gửi phản hồi thành công tới Bàn ${item.table}!`);
     }

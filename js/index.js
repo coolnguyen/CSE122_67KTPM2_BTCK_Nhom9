@@ -237,6 +237,24 @@ document.addEventListener('click', async e => {
 
   if (b.dataset.trackTable) {
     const code = b.dataset.trackTable;
+    const tables = getStore('tables', appData.tables || []);
+    const target = tables.find(t => t.id === code);
+    const browseOnly = typeof isBrowseOnlyMode === 'function' ? isBrowseOnlyMode() : true;
+    const currentCode = !browseOnly && typeof getActiveTable === 'function' ? getActiveTable() : '';
+    const isStaff = typeof hasStaffSession === 'function' ? hasStaffSession() : false;
+
+    if (!isStaff && target?.status === 'occupied' && currentCode !== code) {
+      const ok = typeof confirmAction === 'function'
+        ? await confirmAction({
+            title: `Theo dõi đơn Bàn ${code}`,
+            message: `Bàn ${code} (${target.zone}) hiện đang có khách phục vụ. Chỉ tiếp tục nếu bạn đang ngồi tại bàn này để tránh thao tác nhầm hóa đơn người khác.`,
+            confirmLabel: `Đúng, xem Bàn ${code}`,
+            cancelLabel: 'Quay lại'
+          })
+        : true;
+      if (!ok) return;
+    }
+
     const qr = setActiveTable(code);
     location.href = `pages/diner-order-status.html?table=${encodeURIComponent(qr.table)}&id=${encodeURIComponent(qr.token)}`;
   }

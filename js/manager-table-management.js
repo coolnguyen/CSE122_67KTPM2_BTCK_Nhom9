@@ -133,7 +133,7 @@ function adminTablesPage() {
   renderServiceCallsBanner();
   renderZoneChips(tables);
 
-  const filtered = tables.filter(t => {
+  const filterTables = list => list.filter(t => {
     const hasPending = payments.some(p => p.table_code === t.id && p.status === 'pending');
     const matchZone = tableFilterState.zone === 'all' || t.zone === tableFilterState.zone;
     const matchStatus = tableFilterState.status === 'all'
@@ -145,10 +145,35 @@ function adminTablesPage() {
     return matchZone && matchStatus && matchQuery;
   });
 
+  let filtered = filterTables(tables);
+
+  // Hỗ trợ mở trực tiếp từ Bảng lệnh (?table=A01) — xóa bộ lọc xung đột TRƯỚC khi render lưới
+  let deepLinkTable = '';
+  if (!tableQueryParamHandled) {
+    tableQueryParamHandled = true;
+    const paramTable = typeof sanitizeTableCode === 'function'
+      ? sanitizeTableCode(new URLSearchParams(location.search).get('table'))
+      : '';
+    if (paramTable && tables.some(t => t.id === paramTable)) {
+      deepLinkTable = paramTable;
+      highlightedTableId = paramTable;
+      if (!filtered.some(t => t.id === paramTable)) {
+        tableFilterState = { query: '', zone: 'all', status: 'all' };
+        saveTableFilters(tableFilterState);
+        const searchEl = document.querySelector('#table-search');
+        const statusEl = document.querySelector('#table-status-filter');
+        if (searchEl) searchEl.value = '';
+        if (statusEl) statusEl.value = 'all';
+        renderZoneChips(tables);
+        filtered = filterTables(tables);
+      }
+    }
+  }
+
   if (countEl) {
     const hasFilter = tableFilterState.query || tableFilterState.zone !== 'all' || tableFilterState.status !== 'all';
-    countEl.textContent = hasFilter
-      ? `Đang hiển thị ${filtered.length}/${tables.length} bàn phù hợp bộ lọc`
+    countEl.innerHTML = hasFilter
+      ? `Đang hiển thị ${filtered.length}/${tables.length} bàn phù hợp bộ lọc · <button type="button" class="link-button" data-reset-table-filters="1" style="font-size:.78rem;">✕ Đặt lại bộ lọc</button>`
       : `Tổng ${tables.length} bàn trong sơ đồ`;
   }
 
@@ -157,23 +182,16 @@ function adminTablesPage() {
       ? tableGrid(filtered)
       : `<div class="table-grid-empty">
            <p>Không có bàn nào khớp với bộ lọc hiện tại.</p>
-           <button type="button" class="button quiet small" id="btn-reset-table-filters">Đặt lại bộ lọc</button>
+           <button type="button" class="button quiet small" id="btn-reset-table-filters" data-reset-table-filters="1">Đặt lại bộ lọc</button>
          </div>`;
   }
 
-  // Hỗ trợ mở trực tiếp từ Bảng lệnh (?table=A01)
-  if (!tableQueryParamHandled) {
-    tableQueryParamHandled = true;
-    const paramTable = typeof sanitizeTableCode === 'function'
-      ? sanitizeTableCode(new URLSearchParams(location.search).get('table'))
-      : '';
-    if (paramTable && tables.some(t => t.id === paramTable)) {
-      highlightedTableId = paramTable;
-      const card = document.querySelector(`.admin-table[data-table-card="${paramTable}"]`);
-      card?.classList.add('is-highlighted');
-      card?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-      openTableInspectorDialog(paramTable);
-    }
+  if (deepLinkTable) {
+    const card = document.querySelector(`.admin-table[data-table-card="${deepLinkTable}"]`);
+    card?.classList.add('is-highlighted');
+    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    card?.scrollIntoView?.({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'center' });
+    openTableInspectorDialog(deepLinkTable);
   }
 }
 
@@ -236,7 +254,7 @@ function tableGrid(tables) {
   }).join('');
 }
 
-function openTableDialogForEdit(table = null) {
+function openTableDialogForEdit(table = null, returnFocusTo = null) {
   const dialog = document.querySelector('#table-dialog');
   const form = document.querySelector('#add-table-form');
   const titleEl = document.querySelector('#table-dialog-title');
@@ -267,16 +285,12 @@ function openTableDialogForEdit(table = null) {
     if (seatsInput) seatsInput.value = 4;
     if (submitBtn) submitBtn.textContent = 'Tạo bàn';
   }
-  openDialogSafe(dialog);
+  openDialogSafe(dialog, returnFocusTo ? { returnFocusTo } : {});
   (table ? seatsInput : idInput)?.focus?.();
 }
 
-function openTableInspectorDialog(tableId) {
-  const tables = getStore('tables', appData.tables || []);
-  const table = tables.find(t => t.id === tableId);
-  if (!table || !document.body) return;
-
-  document.querySelector('#table-inspector-dialog')?.remove();
+function buildTableInspectorInnerHtml(table) {
+  const tableId = table.id;
   const exposure = getTableUnpaidExposure(tableId);
   const sessions = typeof getLocalSessions === 'function' ? getLocalSessions() : {};
   const session = sessions[tableId];
@@ -297,12 +311,7 @@ function openTableInspectorDialog(tableId) {
       </ul>`
     : '<p class="fine-print" style="text-align:left;margin:6px 0 0;">Chưa có đơn hàng nào trong phiên hiện tại.</p>';
 
-  const dialogEl = document.createElement('dialog');
-  dialogEl.id = 'table-inspector-dialog';
-  dialogEl.className = 'table-inspector-dialog';
-  dialogEl.dataset.ephemeral = 'true';
-  dialogEl.setAttribute('aria-labelledby', 'table-inspector-title');
-  dialogEl.innerHTML = `
+  return `
     <div class="dialog-head">
       <div>
         <p class="kicker">Chi tiết vận hành bàn</p>
@@ -353,6 +362,7 @@ function openTableInspectorDialog(tableId) {
       ` : '')}
 
       <div class="dialog-actions">
+        <button type="button" class="button quiet" data-edit-table="${escapeHtml(table.id)}" data-from-inspector="1">✏️ Sửa bàn</button>
         <button type="button" class="button quiet" data-view-qr="${escapeHtml(table.id)}">Xem mã QR</button>
         ${table.status === 'cleaning'
           ? `<button type="button" class="button primary" data-finish-clean="${escapeHtml(table.id)}" data-close-inspector="1">✓ Đã dọn xong</button>`
@@ -362,9 +372,29 @@ function openTableInspectorDialog(tableId) {
       </div>
     </div>
   `;
+}
+
+function openTableInspectorDialog(tableId, returnFocusTo = null) {
+  const tables = getStore('tables', appData.tables || []);
+  const table = tables.find(t => t.id === tableId);
+  if (!table || !document.body) return;
+
+  const existing = document.querySelector('#table-inspector-dialog');
+  if (existing && existing.open) {
+    existing.innerHTML = buildTableInspectorInnerHtml(table);
+    return;
+  }
+  existing?.remove();
+
+  const dialogEl = document.createElement('dialog');
+  dialogEl.id = 'table-inspector-dialog';
+  dialogEl.className = 'table-inspector-dialog';
+  dialogEl.dataset.ephemeral = 'true';
+  dialogEl.setAttribute('aria-labelledby', 'table-inspector-title');
+  dialogEl.innerHTML = buildTableInspectorInnerHtml(table);
 
   document.body.append(dialogEl);
-  openDialogSafe(dialogEl);
+  openDialogSafe(dialogEl, returnFocusTo ? { returnFocusTo } : {});
 }
 
 const debouncedTableSearch = typeof debounce === 'function'
@@ -379,15 +409,20 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
 
-  if (b.id === 'btn-open-add-table' || b.dataset.open === 'table-dialog') {
-    openTableDialogForEdit(null);
+  if (b.id === 'btn-open-add-table') {
+    openTableDialogForEdit(null, b);
     return;
   }
 
   if (b.dataset.editTable) {
     const tables = getStore('tables', appData.tables || []);
     const target = tables.find(t => t.id === b.dataset.editTable);
-    if (target) openTableDialogForEdit(target);
+    if (target) {
+      if (b.dataset.fromInspector) {
+        closeDialogSafe(document.querySelector('#table-inspector-dialog'));
+      }
+      openTableDialogForEdit(target, b.dataset.fromInspector ? null : b);
+    }
     return;
   }
 
@@ -441,7 +476,7 @@ document.addEventListener('click', async e => {
     return;
   }
 
-  if (b.id === 'btn-reset-table-filters') {
+  if (b.id === 'btn-reset-table-filters' || b.dataset.resetTableFilters) {
     tableFilterState = { query: '', zone: 'all', status: 'all' };
     saveTableFilters(tableFilterState);
     const searchEl = document.querySelector('#table-search');
@@ -469,7 +504,7 @@ document.addEventListener('click', async e => {
 
   if (b.dataset.inspectTable) {
     highlightedTableId = b.dataset.inspectTable;
-    openTableInspectorDialog(b.dataset.inspectTable);
+    openTableInspectorDialog(b.dataset.inspectTable, b);
     return;
   }
 
@@ -516,6 +551,11 @@ document.addEventListener('click', async e => {
       });
       setStore('tables', tables);
       appData.tables = tables;
+      if (typeof remoteWrite === 'function' && typeof isRemoteEnabled === 'function' && isRemoteEnabled()) {
+        await Promise.allSettled(
+          cleaningIds.map(id => remoteWrite('tables', 'PATCH', { status: 'available' }, `?code=eq.${encodeURIComponent(id)}`, getAuthSession()?.accessToken))
+        );
+      }
       adminTablesPage();
       if (typeof announceSR === 'function') announceSR(`Đã dọn xong ${cleaningIds.length} bàn`);
       toast(`Đã chuyển ${cleaningIds.length} bàn (${cleaningIds.join(', ')}) sang Sẵn sàng`, {
@@ -525,7 +565,12 @@ document.addEventListener('click', async e => {
           const cur = getStore('tables', appData.tables || []);
           cleaningIds.forEach(id => {
             const t = cur.find(x => x.id === id);
-            if (t && t.status === 'available') t.status = 'cleaning';
+            if (t && t.status === 'available') {
+              t.status = 'cleaning';
+              if (typeof remoteWrite === 'function' && typeof isRemoteEnabled === 'function' && isRemoteEnabled()) {
+                remoteWrite('tables', 'PATCH', { status: 'cleaning' }, `?code=eq.${encodeURIComponent(id)}`, getAuthSession()?.accessToken).catch(console.warn);
+              }
+            }
           });
           setStore('tables', cur);
           appData.tables = cur;
@@ -674,8 +719,8 @@ document.addEventListener('change', async e => {
         const ok = typeof confirmAction === 'function'
           ? await confirmAction({
               title: `Bàn ${tableId} đang còn đơn chưa thanh toán`,
-              message: `Bàn ${tableId} đang có ${exposure.activeOrders.length} đơn trị giá ${money(exposure.unpaidTotal)}. Chuyển sang "${statusLabel(nextStatus)}" khi chưa thu tiền có thể gây thất thoát hóa đơn. Bạn chắc chắn muốn tiếp tục?`,
-              confirmLabel: `Vẫn chuyển sang ${statusLabel(nextStatus)}`,
+              message: `Bàn ${tableId} đang có ${exposure.activeOrders.length} đơn trị giá ${money(exposure.unpaidTotal)}. Chuyển sang "${statusLabel(nextStatus)}" sẽ đóng phiên hiện tại, lưu trữ đơn cũ và hủy yêu cầu thanh toán chờ (nếu có) để không lẫn vào lượt khách mới. Bạn chắc chắn muốn tiếp tục?`,
+              confirmLabel: `Đóng phiên & chuyển sang ${statusLabel(nextStatus)}`,
               tone: 'danger'
             })
           : true;
@@ -684,17 +729,29 @@ document.addEventListener('change', async e => {
           return;
         }
       }
+      // Đóng sạch phiên QR, hủy phiếu chờ và lưu trữ đơn cũ trước khi gán trạng thái mới
+      if (typeof cancelPendingPayment === 'function' && exposure.pendingPayment) {
+        await cancelPendingPayment(tableId).catch(console.warn);
+      }
+      if (typeof closeQrSession === 'function') {
+        await closeQrSession(tableId).catch(console.warn);
+      }
     }
 
-    t.status = nextStatus;
-    if (t.status === 'occupied' && typeof ensureTableSession === 'function') {
-      ensureTableSession(t.id, false);
-    }
-    setStore('tables', tables);
-    adminTablesPage();
-    toast(`Đã cập nhật trạng thái Bàn ${t.id} → ${statusLabel(t.status)}`);
-    if (typeof remoteWrite === 'function' && typeof isRemoteEnabled === 'function' && isRemoteEnabled()) {
-      remoteWrite('tables', 'PATCH', { status: t.status }, `?code=eq.${encodeURIComponent(t.id)}`, getAuthSession()?.accessToken).catch(console.warn);
+    const freshTables = getStore('tables', appData.tables || []);
+    const freshT = freshTables.find(x => x.id === tableId);
+    if (freshT) {
+      freshT.status = nextStatus;
+      if (freshT.status === 'occupied' && typeof ensureTableSession === 'function') {
+        ensureTableSession(freshT.id, false);
+      }
+      setStore('tables', freshTables, false, { tableCode: freshT.id });
+      appData.tables = freshTables;
+      adminTablesPage();
+      toast(`Đã cập nhật trạng thái Bàn ${freshT.id} → ${statusLabel(freshT.status)}`);
+      if (typeof remoteWrite === 'function' && typeof isRemoteEnabled === 'function' && isRemoteEnabled()) {
+        remoteWrite('tables', 'PATCH', { status: freshT.status }, `?code=eq.${encodeURIComponent(freshT.id)}`, getAuthSession()?.accessToken).catch(console.warn);
+      }
     }
   }
 });

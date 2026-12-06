@@ -219,7 +219,13 @@ function updateCartCount() {
   const count = browseOnly ? 0 : reconcileTableCart().totalQty;
 
   document.querySelectorAll('#cart-count, [data-header-cart-count]').forEach(element => {
+    const prev = element.textContent;
     element.textContent = count;
+    if (prev !== '' && prev !== String(count) && element.classList) {
+      element.classList.remove('badge-pop');
+      void element.offsetWidth;
+      element.classList.add('badge-pop');
+    }
   });
   if (typeof renderFloatingCartBar === 'function') renderFloatingCartBar();
   return count;
@@ -355,7 +361,14 @@ function openMiniCartDrawer(tableCode = undefined) {
   const browseOnly = typeof isBrowseOnlyMode === 'function' && isBrowseOnlyMode();
   if (browseOnly) {
     if (typeof showTablePickerDialog === 'function') {
-      showTablePickerDialog({ onSelect: () => openMiniCartDrawer() });
+      showTablePickerDialog({
+        onSelect: () => {
+          if (typeof currentRenderFn === 'function') currentRenderFn();
+          if (reconcileTableCart().totalQty > 0) {
+            openMiniCartDrawer();
+          }
+        }
+      });
     }
     return;
   }
@@ -372,7 +385,7 @@ function openMiniCartDrawer(tableCode = undefined) {
   dialogEl.dataset.ephemeral = 'true';
   dialogEl.setAttribute('aria-labelledby', 'mini-cart-title');
 
-  const renderDrawer = () => {
+  const renderDrawer = (focusSelector = '') => {
     const rec = reconcileTableCart(code);
     const locked = typeof paymentLocksOrdering === 'function' && paymentLocksOrdering(undefined, code);
     const bodyHtml = rec.rows.length
@@ -425,6 +438,11 @@ function openMiniCartDrawer(tableCode = undefined) {
       </div>
       <div class="dialog-body">${bodyHtml}</div>
     `;
+
+    if (focusSelector) {
+      const targetEl = dialogEl.querySelector(focusSelector) || dialogEl.querySelector('[data-close="mini-cart-drawer"]');
+      targetEl?.focus?.();
+    }
   };
 
   dialogEl.addEventListener?.('click', ev => {
@@ -440,7 +458,7 @@ function openMiniCartDrawer(tableCode = undefined) {
       if (nextQty <= 0) {
         const removed = cart.splice(idx, 1)[0];
         setTableCart(cart, code);
-        renderDrawer();
+        renderDrawer('[data-close="mini-cart-drawer"]');
         if (typeof renderMenu === 'function') renderMenu();
         toast('Đã bỏ món khỏi giỏ', {
           tone: 'info',
@@ -449,6 +467,9 @@ function openMiniCartDrawer(tableCode = undefined) {
             const cur = getTableCart(code);
             cur.splice(Math.min(idx, cur.length), 0, removed);
             setTableCart(cur, code);
+            if (dialogEl.open && dialogEl.isConnected !== false) {
+              renderDrawer();
+            }
             if (typeof renderMenu === 'function') renderMenu();
           }
         });
@@ -460,7 +481,7 @@ function openMiniCartDrawer(tableCode = undefined) {
         }
         target.qty = nextQty;
         setTableCart(cart, code);
-        renderDrawer();
+        renderDrawer(`[data-mini-step="${idx}"][data-delta="${delta}"]`);
         if (typeof renderMenu === 'function') renderMenu();
       }
       return;
@@ -470,7 +491,7 @@ function openMiniCartDrawer(tableCode = undefined) {
       const cart = getTableCart(code);
       cart.splice(idx, 1);
       setTableCart(cart, code);
-      renderDrawer();
+      renderDrawer('[data-close="mini-cart-drawer"]');
       if (typeof renderMenu === 'function') renderMenu();
     }
   });

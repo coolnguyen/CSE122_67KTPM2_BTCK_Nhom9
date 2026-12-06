@@ -170,7 +170,7 @@ function adminUsersPage() {
   applyFilters();
 }
 
-function openUserModal(user = null) {
+function openUserModal(user = null, triggerEl = null) {
   const dialog = document.querySelector('#user-dialog');
   const form = document.querySelector('#add-user-form');
   const titleEl = document.querySelector('#dialog-title');
@@ -203,7 +203,7 @@ function openUserModal(user = null) {
     if (emailInput) { emailInput.value = ''; emailInput.readOnly = false; }
     if (saveBtn) saveBtn.textContent = 'Lưu tài khoản';
   }
-  openDialogSafe(dialog);
+  openDialogSafe(dialog, triggerEl ? { returnFocusTo: triggerEl } : {});
   nameInput?.focus?.();
 }
 
@@ -255,8 +255,8 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
 
-  if (b.id === 'btn-open-add-user' || b.dataset.open === 'user-dialog') {
-    openUserModal(null);
+  if (b.id === 'btn-open-add-user') {
+    openUserModal(null, b);
     return;
   }
 
@@ -276,7 +276,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.editUser) {
     const allStaff = staffDirectory();
     const user = allStaff.find(u => u.id === b.dataset.editUser);
-    if (user) openUserModal(user);
+    if (user) openUserModal(user, b);
     return;
   }
 

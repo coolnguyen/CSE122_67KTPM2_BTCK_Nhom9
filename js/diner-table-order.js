@@ -3,7 +3,6 @@
 // ==========================================================================
 
 let generalOrderNote = '';
-let isOrderConfirmed = true;
 let isOrderSubmitting = false;
 let staleCartDismissed = false;
 
@@ -121,7 +120,6 @@ function updateBillSummaryInPlace(table) {
   const vatEl = document.querySelector('#bill-vat-amount');
   const grandEl = document.querySelector('#bill-grand-total');
   const submitBtn = document.querySelector('#submit-order');
-  const confirmCb = document.querySelector('#confirm-order');
 
   if (kickerEl) kickerEl.textContent = `Tóm tắt đơn · Thời gian dự kiến ~${maxPrepTime} phút`;
   if (titleEl) titleEl.textContent = `${totalQty} món · Bàn ${table}`;
@@ -129,8 +127,8 @@ function updateBillSummaryInPlace(table) {
   if (feeEl) feeEl.textContent = money(serviceFee);
   if (vatEl) vatEl.textContent = money(vatAmount);
   if (grandEl) grandEl.textContent = money(grandTotal);
-  if (submitBtn && confirmCb) {
-    const blocked = !confirmCb.checked || locked || !details.length || unavailableItems.length > 0 || priceChangedItems.length > 0 || browseOnly || isOrderSubmitting;
+  if (submitBtn) {
+    const blocked = locked || !details.length || unavailableItems.length > 0 || priceChangedItems.length > 0 || browseOnly || isOrderSubmitting;
     submitBtn.disabled = blocked;
     if (!locked && !isOrderSubmitting) {
       submitBtn.textContent = unavailableItems.length > 0
@@ -281,7 +279,7 @@ function cartPage() {
     if (!x.unavailable) dishTotals[x.menuId] = (dishTotals[x.menuId] || 0) + x.qty;
   });
 
-  const submitDisabled = !isOrderConfirmed || locked || !details.length || unavailableItems.length > 0 || priceChangedItems.length > 0 || browseOnly || isOrderSubmitting;
+  const submitDisabled = locked || !details.length || unavailableItems.length > 0 || priceChangedItems.length > 0 || browseOnly || isOrderSubmitting;
   const submitLabel = locked
     ? (payment?.status === 'paid' ? 'Phiên đã thanh toán' : 'Đã yêu cầu thanh toán')
     : unavailableItems.length > 0
@@ -357,24 +355,21 @@ function cartPage() {
           ${vatRate > 0 ? `<div><dt>Thuế VAT (${vatRate}%)</dt><dd id="bill-vat-amount">${money(vatAmount)}</dd></div>` : ''}
           <div class="total"><dt>Tổng cộng</dt><dd id="bill-grand-total">${money(grandTotal)}</dd></div>
         </dl>
-        <label style="margin-block: 12px;">
-          Ghi chú chung cho cả đơn (tùy chọn)
+        <div style="margin-block: 12px 16px;">
+          <label for="order-general-note">Ghi chú chung cho cả đơn (tùy chọn)</label>
           <input id="order-general-note" type="text" maxlength="140" placeholder="Ví dụ: Mang nước ra trước, ít cay..." value="${escapeHtml(generalOrderNote)}" ${locked ? 'disabled' : ''}>
           <div id="order-quick-notes" class="quick-note-chips" role="group" aria-label="Chọn nhanh ghi chú đơn hàng">
             ${ORDER_QUICK_NOTES.map(n => `<button type="button" class="quick-note-chip" data-order-quick-note="${escapeHtml(n)}" aria-pressed="false" ${locked ? 'disabled' : ''}>${escapeHtml(n)}</button>`).join('')}
           </div>
-        </label>
+        </div>
         ${locked ? `<div class="order-lock-notice" role="alert"><strong>Không thể gửi thêm món</strong><span>${escapeHtml(lockMessage)}</span></div>` : ''}
-        <label class="check">
-          <input id="confirm-order" type="checkbox" ${isOrderConfirmed && !locked ? 'checked' : ''} ${locked ? 'disabled' : ''}>Tôi đã kiểm tra món, số lượng và các ghi chú
-        </label>
         <button id="submit-order" type="button" class="button primary full" ${submitDisabled ? 'disabled' : ''}>
           ${escapeHtml(submitLabel)}
         </button>
         <p class="fine-print">
           ${locked
             ? 'Vui lòng hoàn tất hoặc hủy yêu cầu thanh toán nếu bạn muốn gọi thêm món.'
-            : 'Đơn hàng sẽ hiển thị ngay lập tức trên màn hình điều phối Bếp theo thời gian thực.'}
+            : 'Đơn hàng sẽ được chuyển trực tiếp tới Bếp ngay sau khi bạn nhấn gửi.'}
         </p>
       </aside>
     </div>
@@ -420,15 +415,13 @@ async function submitOrder() {
     await ensureQrOrderingOpen();
     if (button) button.textContent = 'Đang gửi đơn đến bếp...';
 
-    const menuItems = getStore('menuItems', appData.menuItems || []);
-    const orders = getStore('orders', appData.orders || []);
-    const tables = getStore('tables', appData.tables || []);
+    const initialMenuItems = getStore('menuItems', appData.menuItems || []);
     const sessions = typeof getLocalSessions === 'function' ? getLocalSessions() : {};
     const activeSession = sessions[table] || (typeof ensureTableSession === 'function' ? ensureTableSession(table, false) : null);
 
     // Kiểm tra lại tình trạng còn hàng ngay trước khi gửi
     const soldOutNow = breakdown.details.find(x => {
-      const live = menuItems.find(m => m.id === x.menuId);
+      const live = initialMenuItems.find(m => m.id === x.menuId);
       return !live || !live.available;
     });
     if (soldOutNow) {
@@ -436,11 +429,8 @@ async function submitOrder() {
     }
 
     const items = breakdown.details.map(x => {
-      const menuItem = menuItems.find(i => i.id === x.menuId);
+      const menuItem = initialMenuItems.find(i => i.id === x.menuId);
       const qty = Math.min(10, Math.max(1, Number.parseInt(x.qty, 10) || 1));
-      if (menuItem) {
-        menuItem.orders = (Number(menuItem.orders) || 0) + qty;
-      }
       return {
         menuId: x.menuId,
         name: menuItem?.name || x.menuId,
@@ -459,8 +449,12 @@ async function submitOrder() {
     const noteInput = document.querySelector('#order-general-note');
     const customNote = String(noteInput?.value ?? generalOrderNote ?? '').trim();
 
+    const orderId = typeof uid === 'function'
+      ? uid('MM')
+      : `MM-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+
     const order = {
-      id: `MM-${Date.now().toString().slice(-6)}`,
+      id: orderId,
       table,
       diningSessionId: activeSession?.id || null,
       createdAt: new Date().toISOString(),
@@ -480,16 +474,24 @@ async function submitOrder() {
       await createOrderRemote(order);
     }
 
-    setStore('menuItems', menuItems);
+    // Đọc lại dữ liệu mới nhất sau thao tác bất đồng bộ để tránh ghi đè thay đổi từ tab khác
+    const freshMenuItems = getStore('menuItems', appData.menuItems || []);
+    items.forEach(line => {
+      const m = freshMenuItems.find(i => i.id === line.menuId);
+      if (m) m.orders = (Number(m.orders) || 0) + line.qty;
+    });
+    setStore('menuItems', freshMenuItems);
 
-    const tableObj = tables.find(t => t.id === table);
+    const freshTables = getStore('tables', appData.tables || []);
+    const tableObj = freshTables.find(t => t.id === table);
     if (tableObj && tableObj.status !== 'occupied') {
       tableObj.status = 'occupied';
-      setStore('tables', tables);
+      setStore('tables', freshTables, false, { tableCode: table });
     }
 
-    orders.unshift(order);
-    const saved = setStore('orders', orders, false, { tableCode: table });
+    const freshOrders = getStore('orders', appData.orders || []);
+    freshOrders.unshift(order);
+    const saved = setStore('orders', freshOrders, false, { tableCode: table });
     if (!saved) {
       throw new Error('Không thể lưu đơn hàng do đầy bộ nhớ trình duyệt.');
     }
@@ -694,14 +696,6 @@ document.addEventListener('input', e => {
       cart[idx].note = e.target.value.slice(0, 80);
       if (typeof setTableCart === 'function') setTableCart(cart, table);
     }
-  }
-});
-
-document.addEventListener('change', e => {
-  if (e.target.id === 'confirm-order') {
-    isOrderConfirmed = Boolean(e.target.checked);
-    const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
-    updateBillSummaryInPlace(table);
   }
 });
 

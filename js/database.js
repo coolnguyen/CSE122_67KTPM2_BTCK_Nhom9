@@ -362,6 +362,7 @@ async function closeQrSession(table) {
       if (typeof appData !== 'undefined') appData.tables = tables;
     }
     clearTableCartStorage(code);
+    if (typeof resolveTableServiceCalls === 'function') resolveTableServiceCalls(code);
   }
 
   return true;
@@ -392,7 +393,7 @@ async function requestPayment(method, tableOverride = '') {
     : (() => {
         const sub = tableOrders.reduce((sum, o) => sum + (Number(o.subtotal) || 0), 0);
         const fee = Math.round(sub * 0.05);
-        return { subtotal: sub, serviceFee: fee, vatAmount: 0, discount: 0, grandTotal: sub + fee };
+        return { subtotal: sub, serviceFeeRate: 5, serviceFee: fee, vatRate: 0, vatAmount: 0, discount: 0, grandTotal: sub + fee };
       })();
   const totalAmount = totals.grandTotal;
 
@@ -422,7 +423,9 @@ async function requestPayment(method, tableOverride = '') {
   if (payment) {
     payment.dining_session_id = session.id;
     payment.subtotal = totals.subtotal;
+    payment.service_fee_rate = totals.serviceFeeRate;
     payment.service_fee = totals.serviceFee;
+    payment.vat_rate = totals.vatRate;
     payment.vat_amount = totals.vatAmount;
     payment.amount = totalAmount;
     payment.method = method;
@@ -430,13 +433,15 @@ async function requestPayment(method, tableOverride = '') {
     payment.created_at = new Date().toISOString();
   } else {
     payment = {
-      id: `p-${Date.now().toString(36)}`,
+      id: `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
       dining_session_id: session.id,
       table_code: tableCode,
       reference: `HD-${tableCode}-${Math.floor(100 + Math.random() * 900)}`,
       method,
       subtotal: totals.subtotal,
+      service_fee_rate: totals.serviceFeeRate,
       service_fee: totals.serviceFee,
+      vat_rate: totals.vatRate,
       vat_amount: totals.vatAmount,
       discount: 0,
       amount: totalAmount,
@@ -534,7 +539,10 @@ function recalculatePendingPayment(tableCode) {
   }
 
   pending.subtotal = totals.subtotal;
+  pending.discount = totals.discount;
+  pending.service_fee_rate = totals.serviceFeeRate;
   pending.service_fee = totals.serviceFee;
+  pending.vat_rate = totals.vatRate;
   pending.vat_amount = totals.vatAmount;
   pending.amount = totals.grandTotal;
   pending.orderIds = sessionOrders.map(o => o.id);
@@ -743,26 +751,52 @@ async function confirmPaymentRemote(paymentId, options = {}) {
     if (options && ['cash', 'card', 'bank_transfer'].includes(options.method)) {
       payment.method = options.method;
     }
-    if (options && Number(options.discount) > 0 && typeof calculateSessionTotals === 'function') {
+    const effectiveDiscount = (options && options.discount !== undefined)
+      ? Math.max(0, Math.round(Number(options.discount) || 0))
+      : Math.max(0, Math.round(Number(payment.discount || 0)));
+
+    if (typeof calculateSessionTotals === 'function') {
       const targetOrders = tableCode && typeof getSessionOrders === 'function'
         ? getSessionOrders(tableCode).filter(o => o.status !== 'cancelled')
         : [];
       if (targetOrders.length) {
-        const recalc = calculateSessionTotals(targetOrders, null, Number(options.discount));
-        payment.discount = recalc.discount;
+        const recalc = calculateSessionTotals(targetOrders, null, effectiveDiscount);
         payment.subtotal = recalc.subtotal;
+        payment.discount = recalc.discount;
+        payment.service_fee_rate = recalc.serviceFeeRate;
         payment.service_fee = recalc.serviceFee;
+        payment.vat_rate = recalc.vatRate;
+        payment.vat_amount = recalc.vatAmount;
+        payment.amount = recalc.grandTotal;
+      } else if (Number.isFinite(Number(payment.subtotal)) && Number(payment.subtotal) > 0) {
+        const recalc = calculateSessionTotals(Number(payment.subtotal), null, effectiveDiscount);
+        payment.subtotal = recalc.subtotal;
+        payment.discount = recalc.discount;
+        payment.service_fee_rate = recalc.serviceFeeRate;
+        payment.service_fee = recalc.serviceFee;
+        payment.vat_rate = recalc.vatRate;
         payment.vat_amount = recalc.vatAmount;
         payment.amount = recalc.grandTotal;
       } else {
-        const capped = Math.min(Number(payment.amount || 0), Math.max(0, Math.round(Number(options.discount))));
+        const baseGross = Number(payment.amount || 0) + Math.max(0, Number(payment.discount || 0));
+        const capped = Math.min(baseGross, effectiveDiscount);
         payment.discount = capped;
-        payment.amount = Math.max(0, Number(payment.amount || 0) - capped);
+        payment.amount = Math.max(0, baseGross - capped);
       }
     }
-    if (options && Number(options.cashTendered) > 0) {
-      payment.cash_tendered = Math.round(Number(options.cashTendered));
-      payment.cash_change = Math.max(0, payment.cash_tendered - Number(payment.amount || 0));
+
+    if (options && options.cashTendered !== undefined) {
+      const tendered = Math.round(Number(options.cashTendered) || 0);
+      if (tendered > 0) {
+        payment.cash_tendered = tendered;
+        payment.cash_change = Math.max(0, tendered - Number(payment.amount || 0));
+      } else {
+        delete payment.cash_tendered;
+        delete payment.cash_change;
+      }
+    } else if (payment.method !== 'cash') {
+      delete payment.cash_tendered;
+      delete payment.cash_change;
     }
 
     if (tableCode) {
@@ -807,6 +841,9 @@ async function confirmPaymentRemote(paymentId, options = {}) {
       }
 
       clearTableCartStorage(tableCode);
+      if (typeof resolveTableServiceCalls === 'function') {
+        resolveTableServiceCalls(tableCode);
+      }
     }
 
     payment.status = 'paid';
@@ -952,7 +989,7 @@ async function setStaffStatusRemote(id, status) {
 function exportRestaurantBackup() {
   const read = (key, fb) => (typeof getStore === 'function' ? getStore(key, fb) : fb);
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     app: 'MenuMind',
     exportedAt: new Date().toISOString(),
     data: {
@@ -964,9 +1001,28 @@ function exportRestaurantBackup() {
       payments: JSON.parse(JSON.stringify(read('payments', appData?.payments || []))),
       sessions: JSON.parse(JSON.stringify(getLocalSessions())),
       settings: JSON.parse(JSON.stringify(read('settings', null) || {})),
-      aiDecisionsLog: JSON.parse(JSON.stringify(read('aiDecisionsLog', [])))
+      aiDecisionsLog: JSON.parse(JSON.stringify(read('aiDecisionsLog', []))),
+      serviceCalls: JSON.parse(JSON.stringify(read('serviceCalls', []))),
+      shifts: JSON.parse(JSON.stringify(read('shifts', [])))
     }
   };
+}
+
+function isPlainBackupObject(val) {
+  return Boolean(val && typeof val === 'object' && !Array.isArray(val));
+}
+
+function hasUnsafePrototypeKey(obj, depth = 0) {
+  if (!obj || typeof obj !== 'object' || depth > 8) return false;
+  if (Array.isArray(obj)) {
+    return obj.some(item => hasUnsafePrototypeKey(item, depth + 1));
+  }
+  const ownKeys = Object.keys(obj);
+  for (const k of ownKeys) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
+    if (hasUnsafePrototypeKey(obj[k], depth + 1)) return true;
+  }
+  return false;
 }
 
 function validateBackupPayload(raw) {
@@ -978,18 +1034,49 @@ function validateBackupPayload(raw) {
       throw new Error('Tệp sao lưu không phải JSON hợp lệ');
     }
   }
-  if (!parsed || typeof parsed !== 'object' || parsed.app !== 'MenuMind' || !parsed.data || typeof parsed.data !== 'object') {
+  if (!isPlainBackupObject(parsed) || parsed.app !== 'MenuMind' || !isPlainBackupObject(parsed.data)) {
     throw new Error('Tệp không đúng định dạng bản sao lưu MenuMind');
+  }
+  if (hasUnsafePrototypeKey(parsed)) {
+    throw new Error('Bản sao lưu chứa khóa thuộc tính không an toàn');
   }
   const requiredArrays = ['menuItems', 'orders', 'tables', 'feedback', 'staff', 'payments'];
   for (const key of requiredArrays) {
     if (!Array.isArray(parsed.data[key])) {
       throw new Error(`Bản sao lưu thiếu danh sách bắt buộc: ${key}`);
     }
+    for (let i = 0; i < parsed.data[key].length; i++) {
+      const row = parsed.data[key][i];
+      if (!isPlainBackupObject(row) || typeof row.id !== 'string' || !row.id.trim()) {
+        throw new Error(`Bản ghi không hợp lệ trong danh sách ${key} (vị trí ${i + 1})`);
+      }
+      if (key === 'orders' && !Array.isArray(row.items)) {
+        throw new Error(`Đơn hàng ${row.id} thiếu danh sách món ăn hợp lệ`);
+      }
+    }
   }
-  const hasActiveAdmin = parsed.data.staff.some(u => u && u.role === 'admin' && (u.status || 'active') === 'active');
+  if (parsed.data.settings !== undefined && !isPlainBackupObject(parsed.data.settings)) {
+    throw new Error('Cấu hình settings trong bản sao lưu không hợp lệ');
+  }
+  if (parsed.data.sessions !== undefined && !isPlainBackupObject(parsed.data.sessions)) {
+    throw new Error('Dữ liệu sessions trong bản sao lưu không hợp lệ');
+  }
+  if (parsed.data.serviceCalls !== undefined && (!Array.isArray(parsed.data.serviceCalls) || parsed.data.serviceCalls.some(r => !isPlainBackupObject(r)))) {
+    throw new Error('Dữ liệu serviceCalls trong bản sao lưu không hợp lệ');
+  }
+  if (parsed.data.shifts !== undefined && (!Array.isArray(parsed.data.shifts) || parsed.data.shifts.some(r => !isPlainBackupObject(r)))) {
+    throw new Error('Dữ liệu shifts trong bản sao lưu không hợp lệ');
+  }
+  const hasActiveAdmin = parsed.data.staff.some(u =>
+    u &&
+    u.role === 'admin' &&
+    (u.status || 'active') === 'active' &&
+    typeof u.email === 'string' &&
+    u.email.includes('@') &&
+    u.email.trim().length >= 5
+  );
   if (!hasActiveAdmin) {
-    throw new Error('Bản sao lưu phải có ít nhất 1 tài khoản Quản trị viên (admin) đang hoạt động');
+    throw new Error('Bản sao lưu phải có ít nhất 1 tài khoản Quản trị viên (admin) đang hoạt động với email hợp lệ');
   }
   return parsed;
 }
@@ -997,23 +1084,41 @@ function validateBackupPayload(raw) {
 function importRestaurantBackup(rawPayload) {
   const backup = validateBackupPayload(rawPayload);
   const d = backup.data;
-  const keys = ['menuItems', 'orders', 'tables', 'feedback', 'staff', 'payments', 'sessions', 'settings', 'aiDecisionsLog'];
+  const keys = [
+    'menuItems', 'orders', 'tables', 'feedback', 'staff', 'payments',
+    'sessions', 'settings', 'aiDecisionsLog', 'serviceCalls', 'shifts'
+  ];
 
-  // Chụp ảnh dữ liệu hiện có để hoàn tác nguyên tử nếu setStore thất bại (vd: QuotaExceeded)
+  // Chụp ảnh toàn bộ khóa dữ liệu + giỏ món / thanh toán tạm để hoàn tác nguyên tử nếu setStore thất bại
   const snapshot = {};
+  const transientKeys = new Set(['menumind:payment', 'menumind:carts', 'menumind:cartMeta', 'menumind:cart']);
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('menumind:cart:')) transientKeys.add(k);
+    }
+  } catch {}
+
   keys.forEach(k => {
     try {
-      snapshot[k] = localStorage.getItem(`menumind:${k}`);
+      snapshot[`menumind:${k}`] = localStorage.getItem(`menumind:${k}`);
     } catch {
-      snapshot[k] = null;
+      snapshot[`menumind:${k}`] = null;
+    }
+  });
+  transientKeys.forEach(fullKey => {
+    try {
+      snapshot[fullKey] = localStorage.getItem(fullKey);
+    } catch {
+      snapshot[fullKey] = null;
     }
   });
 
   const rollback = () => {
-    keys.forEach(k => {
+    Object.entries(snapshot).forEach(([fullKey, val]) => {
       try {
-        if (snapshot[k] === null) localStorage.removeItem(`menumind:${k}`);
-        else localStorage.setItem(`menumind:${k}`, snapshot[k]);
+        if (val === null) localStorage.removeItem(fullKey);
+        else localStorage.setItem(fullKey, val);
       } catch {}
     });
     if (typeof refreshAppDataFromStorage === 'function') refreshAppDataFromStorage();
@@ -1028,9 +1133,11 @@ function importRestaurantBackup(rawPayload) {
       ['feedback', d.feedback],
       ['staff', d.staff],
       ['payments', d.payments],
-      ['sessions', d.sessions && typeof d.sessions === 'object' ? d.sessions : {}],
-      ['settings', d.settings && typeof d.settings === 'object' ? d.settings : {}],
-      ['aiDecisionsLog', Array.isArray(d.aiDecisionsLog) ? d.aiDecisionsLog : []]
+      ['sessions', isPlainBackupObject(d.sessions) ? d.sessions : {}],
+      ['settings', isPlainBackupObject(d.settings) ? d.settings : {}],
+      ['aiDecisionsLog', Array.isArray(d.aiDecisionsLog) ? d.aiDecisionsLog : []],
+      ['serviceCalls', Array.isArray(d.serviceCalls) ? d.serviceCalls : []],
+      ['shifts', Array.isArray(d.shifts) ? d.shifts : []]
     ];
     for (const [k, val] of writes) {
       if (typeof setStore === 'function') {
@@ -1043,6 +1150,10 @@ function importRestaurantBackup(rawPayload) {
         localStorage.setItem(`menumind:${k}`, JSON.stringify(val));
       }
     }
+    // Dọn giỏ món và phiếu thanh toán tạm cũ để không tồn tại trạng thái ma sau khi khôi phục
+    transientKeys.forEach(fullKey => {
+      try { localStorage.removeItem(fullKey); } catch {}
+    });
     localStorage.setItem('menumind:seeded', '1');
     if (typeof refreshAppDataFromStorage === 'function') refreshAppDataFromStorage();
     if (typeof applySystemSettingsToDOM === 'function') applySystemSettingsToDOM();
@@ -1059,7 +1170,9 @@ function importRestaurantBackup(rawPayload) {
         tables: d.tables.length,
         feedback: d.feedback.length,
         staff: d.staff.length,
-        payments: d.payments.length
+        payments: d.payments.length,
+        serviceCalls: Array.isArray(d.serviceCalls) ? d.serviceCalls.length : 0,
+        shifts: Array.isArray(d.shifts) ? d.shifts.length : 0
       }
     };
   } catch (err) {

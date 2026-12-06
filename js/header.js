@@ -68,8 +68,11 @@ function mountThemeButton() {
     }
   }
 
-  // Gắn nút mở Bảng lệnh nhanh (⌘K) cho toàn bộ trang (giữ gọn trên màn hình nhỏ)
-  if (!headerActions.querySelector('.cmd-trigger')) {
+  const currentPageKey = document.body?.dataset?.page || '';
+  const isDinerPage = ['home', 'menu', 'dish-detail', 'cart', 'status', '404', 'not-found'].includes(currentPageKey);
+
+  // Chỉ gắn nút Bảng lệnh nhanh (⌘K) trên không gian nhân sự để giữ header thực khách gọn gàng trên màn hình nhỏ
+  if (!isDinerPage && !headerActions.querySelector('.cmd-trigger')) {
     const cmdBtn = document.createElement('button');
     cmdBtn.className = 'cmd-trigger';
     cmdBtn.type = 'button';
@@ -81,8 +84,6 @@ function mountThemeButton() {
   }
 
   // Gắn huy hiệu Giỏ món nhanh trên toàn bộ các trang Thực khách (home, menu, dish-detail, status)
-  const currentPageKey = document.body?.dataset?.page || '';
-  const isDinerPage = ['home', 'menu', 'dish-detail', 'cart', 'status'].includes(currentPageKey);
   if (isDinerPage && !headerActions.querySelector('.header-cart-pill')) {
     const root = document.body?.dataset?.root || '.';
     const cartHref = root === '.' ? 'pages/diner-table-order.html' : 'diner-table-order.html';
@@ -108,7 +109,7 @@ function mountThemeButton() {
     btn.setAttribute('title', 'Chuyển đổi giao diện Sáng / Tối');
     btn.innerHTML = `
       <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
       <span class="sr-only">Chế độ sáng/tối</span>
     `;
     const cmdTrigger = headerActions.querySelector('.cmd-trigger');
@@ -353,6 +354,15 @@ function syncSidebar() {
 
   if (!navItems.length) return;
 
+  const staff = session?.staff;
+  const staffCardHtml = staff ? `
+    <div class="sidebar-staff-card">
+      <strong>${safeEscHeader(staff.name || staff.email || 'Nhân sự')}</strong>
+      <small>${safeEscHeader(staff.shift || 'Ca làm việc hiện tại')}</small>
+      <button type="button" class="sidebar-logout-btn" data-action="quick-logout">↪ Đăng xuất ca</button>
+    </div>
+  ` : '';
+
   sideNav.innerHTML = `
     <p>Không gian làm việc</p>
     ${navItems.map(item => {
@@ -363,9 +373,19 @@ function syncSidebar() {
         : '';
       return `<a${activeAttr} href="${item.href}"><span aria-hidden="true">${item.icon}</span><em class="nav-item-label">${item.label}</em>${badgePlaceholder}</a>`;
     }).join('\n    ')}
+    ${staffCardHtml}
   `;
   syncSidebarBadges();
 }
+
+document.addEventListener('click', e => {
+  const logoutBtn = e.target.closest('[data-action="quick-logout"]');
+  if (logoutBtn) {
+    try { sessionStorage.removeItem('menumind:session'); } catch {}
+    const root = document.body?.dataset?.root || '..';
+    location.href = `${root}/pages/login.html?reason=logout`;
+  }
+});
 
 function syncSidebarBadges() {
   const badges = document.querySelectorAll('[data-nav-badge]');

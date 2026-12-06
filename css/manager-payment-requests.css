@@ -204,9 +204,19 @@
   color: var(--leaf);
 }
 
+[data-theme="dark"] .payment-discount-tag,
+[data-theme="dark"] .discount-row strong,
+[data-theme="dark"] .cashier-change-box.ok {
+  color: #5eead4;
+}
+
 .cashier-change-box.warn {
   border-color: var(--danger, #dc2626);
   color: var(--danger, #dc2626);
+}
+
+[data-theme="dark"] .cashier-change-box.warn {
+  color: #fca5a5;
 }
 
 .checkbox-inline {

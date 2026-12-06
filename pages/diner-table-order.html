@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Kiểm tra đơn gọi món tại bàn - MenuMind.">
     <title>Giỏ món · MenuMind</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23176b5b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-size='18' font-weight='800' fill='%23fff'%3EM%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="../css/common.css">
     <link rel="stylesheet" href="../css/header.css">
     <link rel="stylesheet" href="../css/diner-table-order.css">
@@ -54,27 +55,24 @@
 
                 <aside class="bill-panel">
                     <p class="kicker">Tóm tắt đơn</p>
-                    <h2 id="cart-summary-title">0 món · Bàn A01</h2>
+                    <h2 id="cart-summary-title">Đang tải giỏ món...</h2>
                     <dl>
                         <div>
                             <dt>Tạm tính</dt>
-                            <dd id="subtotal-val">0 ₫</dd>
+                            <dd id="subtotal-val">—</dd>
                         </div>
                         <div>
-                            <dt>Phí phục vụ (5%)</dt>
-                            <dd id="service-fee-val">0 ₫</dd>
+                            <dt>Phí phục vụ</dt>
+                            <dd id="service-fee-val">—</dd>
                         </div>
                         <div class="total">
                             <dt>Tổng cộng</dt>
-                            <dd id="total-val">0 ₫</dd>
+                            <dd id="total-val">—</dd>
                         </div>
                     </dl>
                     <div id="order-lock-notice" hidden></div>
-                    <label class="check">
-                        <input id="confirm-order" type="checkbox">Tôi đã kiểm tra món và các ghi chú
-                    </label>
                     <button id="submit-order" class="button primary full" disabled>Gửi đơn đến bếp</button>
-                    <p class="fine-print">Thời gian dự kiến sẽ được cập nhật sau khi bếp nhận đơn.</p>
+                    <p class="fine-print">Thời gian dự kiến sẽ được cập nhật ngay khi bếp tiếp nhận đơn.</p>
                 </aside>
             </div>
         </div>

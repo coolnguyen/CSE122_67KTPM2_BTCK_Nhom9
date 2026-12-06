@@ -89,15 +89,20 @@ const api = {
       };
     });
     const subtotal = orderData.subtotal || items.reduce((sum, x) => sum + (Number(x.unitPrice) || 0) * (Number(x.qty) || 1), 0);
-    const serviceFee = orderData.serviceFee ?? Math.round(subtotal * 0.05);
-    const total = orderData.total || (subtotal + serviceFee);
+    const calc = typeof calculateSessionTotals === 'function'
+      ? calculateSessionTotals(subtotal)
+      : { subtotal, serviceFee: Math.round(subtotal * 0.05), vatAmount: 0, grandTotal: subtotal + Math.round(subtotal * 0.05) };
+    const serviceFee = orderData.serviceFee ?? calc.serviceFee;
+    const vatAmount = orderData.vatAmount ?? calc.vatAmount;
+    const total = orderData.total || (subtotal + serviceFee + vatAmount);
     const newOrder = {
-      id: orderData.id || `MM-${Math.floor(1000 + Math.random() * 9000)}`,
+      id: orderData.id || `MM-${Date.now().toString().slice(-4)}${Math.random().toString(36).slice(2, 4).toUpperCase()}`,
       table: tableCode,
       diningSessionId: orderData.diningSessionId || activeSession?.id || null,
       items,
       subtotal,
       serviceFee,
+      vatAmount,
       total,
       note: orderData.note ? String(orderData.note).trim() : '',
       kitchenNote: orderData.kitchenNote ? String(orderData.kitchenNote).trim() : '',

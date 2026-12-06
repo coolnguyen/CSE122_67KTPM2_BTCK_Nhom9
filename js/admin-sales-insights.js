@@ -101,7 +101,7 @@ function getBaseSalesData() {
   };
 }
 
-let currentPeriod = 'this-week';
+let currentPeriod = 'today';
 
 function getLiveSessionDelta() {
   const orders = getStore('orders', appData.orders || []);
@@ -115,6 +115,7 @@ function getLiveSessionDelta() {
   const paidTransfer = paidPayments.filter(p => p.method === 'bank_transfer').reduce((s, p) => s + (Number(p.amount) || 0), 0);
   const paidCard = paidPayments.filter(p => p.method === 'card').reduce((s, p) => s + (Number(p.amount) || 0), 0);
   const paidRevenue = paidCash + paidTransfer + paidCard;
+  const paidDiscounts = paidPayments.reduce((s, p) => s + Math.max(0, Number(p.discount) || 0), 0);
   const pendingRevenue = pendingPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
   const openOrdersRevenue = validOrders
     .filter(o => !['served', 'cancelled'].includes(o.status))
@@ -126,8 +127,9 @@ function getLiveSessionDelta() {
     ? Math.round(validOrders.reduce((sum, o) => sum + getOrderWait(o), 0) / validOrders.length)
     : 0;
 
-  // Nhóm doanh thu thực tế theo danh mục món
+  // Nhóm doanh thu thực tế theo danh mục món (giá món gốc chưa tính phí PV/VAT)
   const categoryMap = {};
+  let grossDishRevenue = 0;
   validOrders.forEach(o => {
     (o.items || []).forEach(line => {
       if (line.voided) return;
@@ -136,13 +138,22 @@ function getLiveSessionDelta() {
       if (!categoryMap[cat]) categoryMap[cat] = { rev: 0, qty: 0 };
       const q = Math.max(1, Number(line.qty) || 1);
       const unit = Number(line.unitPrice || dish?.price || 0);
-      categoryMap[cat].rev += q * unit;
+      const lineTotal = q * unit;
+      categoryMap[cat].rev += lineTotal;
       categoryMap[cat].qty += q;
+      grossDishRevenue += lineTotal;
     });
   });
 
+  const liveFeesAndTax = Math.max(0, liveRevenue - grossDishRevenue);
+  const netLiveRevenue = Math.max(0, liveRevenue - paidDiscounts);
+
   return {
     liveRevenue,
+    netLiveRevenue,
+    grossDishRevenue,
+    liveFeesAndTax,
+    paidDiscounts,
     paidRevenue,
     paidCash,
     paidTransfer,
@@ -160,7 +171,7 @@ function buildPeriodSnapshot(periodKey) {
   const todayStr = formatShortDate(0);
 
   if (periodKey === 'today') {
-    const totalRev = delta.liveRevenue;
+    const totalRev = delta.netLiveRevenue;
     const totalOrd = delta.liveOrdersCount;
     const aovVnd = totalOrd > 0 ? totalRev / totalOrd : 0;
 
@@ -186,7 +197,7 @@ function buildPeriodSnapshot(periodKey) {
     return {
       periodKey: 'today',
       label: 'Hôm nay · Dữ liệu thực 100%',
-      kicker: `Ca trực tiếp ${todayStr} · Doanh thu thực theo danh mục món (không cộng nền mẫu)`,
+      kicker: `Ca trực tiếp ${todayStr} · Giá món gốc theo danh mục (không cộng nền mẫu)`,
       chartTitle: 'Doanh thu thực ca hôm nay theo danh mục',
       sourceType: 'Dữ liệu thực 100%',
       revMetric,
@@ -198,6 +209,9 @@ function buildPeriodSnapshot(periodKey) {
       aovTrend: totalOrd > 0 ? 'Tính trên đơn thực' : 'Chưa có đơn',
       waitTrend: delta.avgWait <= 15 ? 'Trong ngưỡng' : 'Cần theo dõi',
       waitTrendDown: delta.avgWait > 15,
+      grossDishRevenue: delta.grossDishRevenue,
+      liveFeesAndTax: delta.liveFeesAndTax,
+      paidDiscounts: delta.paidDiscounts,
       paidRevenue: delta.paidRevenue,
       paidCash: delta.paidCash,
       paidTransfer: delta.paidTransfer,
@@ -356,11 +370,15 @@ function renderSalesDashboard(periodKey = currentPeriod) {
   if (kickerEl) kickerEl.textContent = snap.kicker;
   if (chartHeading) chartHeading.textContent = snap.chartTitle;
   if (breakdownEl) {
-    breakdownEl.textContent = snap.isPureToday
-      ? `Ca hôm nay (100% đơn thực tế): Thực thu đã thanh toán ${money(snap.paidRevenue)} · Chờ thanh toán ${money(snap.pendingRevenue)} · Đang chế biến ${money(snap.openOrdersRevenue)}.`
-      : snap.isLivePeriod
-        ? `Nguồn: ${snap.sourceType}. Ca trực tiếp: Thực thu ${money(snap.paidRevenue)} · Đơn đang phục vụ ${money(snap.openOrdersRevenue)}.`
-        : 'Số liệu nền đối chiếu kỳ trước (không cộng dồn đơn đang mở hiện tại).';
+    if (snap.isPureToday) {
+      const feePart = snap.liveFeesAndTax > 0 ? ` + Phí PV/VAT ${money(snap.liveFeesAndTax)}` : '';
+      const discPart = snap.paidDiscounts > 0 ? ` − Giảm giá ${money(snap.paidDiscounts)}` : '';
+      breakdownEl.textContent = `Đối soát ca hôm nay: Tiền món gốc ${money(snap.grossDishRevenue || 0)}${feePart}${discPart} · Thực thu đã chốt ${money(snap.paidRevenue)} · Chờ thanh toán ${money(snap.pendingRevenue)} · Đang chế biến ${money(snap.openOrdersRevenue)}.`;
+    } else if (snap.isLivePeriod) {
+      breakdownEl.textContent = `Nguồn: ${snap.sourceType}. Ca trực tiếp: Thực thu ${money(snap.paidRevenue)} · Đơn đang phục vụ ${money(snap.openOrdersRevenue)}.`;
+    } else {
+      breakdownEl.textContent = 'Số liệu nền đối chiếu kỳ trước (không cộng dồn đơn đang mở hiện tại).';
+    }
   }
 
   if (pmEl) {
@@ -442,7 +460,7 @@ function salesPage() {
       }
     } catch {}
   }
-  renderSalesDashboard(select?.value || currentPeriod || 'this-week');
+  renderSalesDashboard(select?.value || currentPeriod || 'today');
 }
 
 document.addEventListener('change', e => {
@@ -465,7 +483,7 @@ document.addEventListener('click', e => {
     const currency = typeof getActiveCurrency === 'function' ? getActiveCurrency() : 'VND';
 
     const rows = [
-      ['=== PHẦN 1: DOANH THU THEO GIAI ĐOẠN ===', '', '', '', ''],
+      ['PHẦN 1: DOANH THU THEO GIAI ĐOẠN', '', '', '', ''],
       ['Giai đoạn', snap.label, 'Nguồn dữ liệu', snap.sourceType, ''],
       ['Nhãn', 'Ngày / Chu kỳ', currency === 'USD' ? 'Doanh thu (USD)' : 'Doanh thu (VND)', 'Số đơn / phần', 'Ghi chú'],
       ...snap.chartDays.map(d => [
@@ -476,14 +494,14 @@ document.addEventListener('click', e => {
         snap.sourceType
       ]),
       ['', '', '', '', ''],
-      ['=== PHẦN 2: PHÂN TÍCH PHƯƠNG THỨC THANH TOÁN (CA TRỰC TIẾP) ===', '', '', '', ''],
+      ['PHẦN 2: PHÂN TÍCH PHƯƠNG THỨC THANH TOÁN (CA TRỰC TIẾP)', '', '', '', ''],
       ['Tiền mặt (VND)', snap.paidCash, '', '', ''],
       ['Chuyển khoản VietQR (VND)', snap.paidTransfer, '', '', ''],
       ['Thẻ ngân hàng (VND)', snap.paidCard, '', '', ''],
       ['Tổng thực thu đã chốt (VND)', snap.paidRevenue, '', '', ''],
       ['Đang chờ thu (VND)', snap.pendingRevenue, '', '', ''],
       ['', '', '', '', ''],
-      ['=== PHẦN 3: TOP MÓN BÁN CHẠY ===', '', '', '', ''],
+      ['PHẦN 3: TOP MÓN BÁN CHẠY', '', '', '', ''],
       ['Hạng', 'Tên món', 'Danh mục', 'Số phần', 'Doanh thu (VND)'],
       ...top.map((item, idx) => [idx + 1, item.name, item.category, item.qty, item.rev])
     ];

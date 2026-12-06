@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Cài đặt hệ thống nhà hàng - MenuMind.">
     <title>Cài đặt · MenuMind</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23176b5b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-size='18' font-weight='800' fill='%23fff'%3EM%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="../css/common.css">
     <link rel="stylesheet" href="../css/header.css">
     <link rel="stylesheet" href="../css/admin-settings.css">
@@ -65,14 +66,14 @@
                 <div>
                     <p class="kicker">Cấu hình dùng chung</p>
                     <h1>Cài đặt hệ thống</h1>
-                    <p>Thay đổi ở đây áp dụng cho toàn bộ hoạt động nhà hàng và được lưu trên trình duyệt.</p>
+                    <p>Thay đổi ở đây áp dụng tức thì cho toàn bộ quy trình vận hành nhà hàng.</p>
                 </div>
             </header>
 
             <form id="settings-form" class="settings-layout" novalidate>
                 <!-- ========================================================== -->
                 <!-- VÙNG 3: HỒ SƠ THÔNG TIN NHÀ HÀNG (RESTAURANT PROFILE)      -->
-                <!-- Chức năng: Nhập tên quán, hotline hỗ trợ, đơn vị tiền tệ   -->
+                <!-- Chức năng: Nhập tên quán, hotline hỗ trợ, tiền tệ, VietQR  -->
                 <!-- ========================================================== -->
                 <section class="surface">
                     <p class="kicker">Thông tin nhà hàng</p>
@@ -107,6 +108,22 @@
                         </div>
                     </div>
                     <p id="billing-formula-preview" class="fine-print" aria-live="polite"></p>
+
+                    <div class="billing-grid">
+                        <div class="form-field">
+                            <label for="setting-bank-name">Ngân hàng VietQR (tùy chọn)</label>
+                            <input name="bankName" id="setting-bank-name" placeholder="Ví dụ: Vietcombank, MB Bank" maxlength="60">
+                        </div>
+                        <div class="form-field">
+                            <label for="setting-bank-account">Số tài khoản nhận chuyển khoản</label>
+                            <input name="bankAccount" id="setting-bank-account" placeholder="Ví dụ: 1029 8868 9999" maxlength="40">
+                        </div>
+                    </div>
+                    <div class="form-field">
+                        <label for="setting-bank-holder">Tên chủ tài khoản (hiển thị trên mã VietQR)</label>
+                        <input name="bankHolder" id="setting-bank-holder" placeholder="Mặc định lấy theo tên nhà hàng" maxlength="80">
+                        <span class="fine-print">Điền đủ ngân hàng &amp; số tài khoản để thực khách thấy mã VietQR tự động khi chọn chuyển khoản.</span>
+                    </div>
                 </section>
 
                 <!-- ========================================================== -->

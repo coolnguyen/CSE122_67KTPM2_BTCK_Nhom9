@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="MenuMind - thực đơn thông minh và điều phối đơn hàng nhà hàng.">
     <title>MenuMind · Thực đơn thông minh</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23176b5b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-size='18' font-weight='800' fill='%23fff'%3EM%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="css/common.css">
     <link rel="stylesheet" href="css/header.css">
     <link rel="stylesheet" href="css/index.css">
@@ -75,6 +76,30 @@
 
         <div id="returning-diner-banner" aria-live="polite"></div>
 
+        <ol class="onboarding-steps" aria-label="3 bước gọi món nhanh tại bàn">
+            <li>
+                <span class="step-num" aria-hidden="true">1</span>
+                <div>
+                    <strong>Chọn số bàn hoặc quét QR</strong>
+                    <small>Chạm vào bàn trống bạn đang ngồi bên dưới</small>
+                </div>
+            </li>
+            <li>
+                <span class="step-num" aria-hidden="true">2</span>
+                <div>
+                    <strong>Chọn món &amp; gửi vào bếp</strong>
+                    <small>Gợi ý AI theo khẩu vị, tùy chỉnh ghi chú riêng</small>
+                </div>
+            </li>
+            <li>
+                <span class="step-num" aria-hidden="true">3</span>
+                <div>
+                    <strong>Theo dõi tiến độ &amp; thanh toán</strong>
+                    <small>Cập nhật từng bước nấu, gọi phục vụ &amp; xuất phiếu</small>
+                </div>
+            </li>
+        </ol>
+
         <section class="table-section" id="qr-order">
             <div class="section-title">
                 <div>
@@ -85,10 +110,10 @@
             </div>
 
             <div class="metric-strip" id="home-table-metrics">
-                <div><span>Bàn trống</span><strong id="home-avail-count">0</strong></div>
-                <div><span>Đang phục vụ</span><strong id="home-occ-count">0</strong></div>
-                <div><span>Thời gian bếp dự kiến</span><strong id="home-active-orders">~12p</strong></div>
-                <div><span>Đang chuẩn bị bàn</span><strong class="warm" id="home-clean-count">0</strong></div>
+                <div><span>Bàn trống</span><strong id="home-avail-count">—</strong></div>
+                <div><span>Đang phục vụ</span><strong id="home-occ-count">—</strong></div>
+                <div><span>Thời gian bếp dự kiến</span><strong id="home-active-orders">—</strong></div>
+                <div><span>Đang chuẩn bị bàn</span><strong class="warm" id="home-clean-count">—</strong></div>
             </div>
 
             <div class="home-zone-bar" id="home-zone-filter" role="group" aria-label="Lọc bàn theo khu vực">

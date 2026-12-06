@@ -261,9 +261,14 @@
 }
 
 .kitchen-filter-toolbar .search-field input:focus {
-  outline: none;
+  outline: 2px solid transparent;
   border: 0;
   background: transparent;
+}
+
+.kitchen-filter-toolbar .search-field:focus-within {
+  border-color: var(--leaf);
+  box-shadow: 0 0 0 3px rgba(23, 107, 91, .16);
 }
 
 .kitchen-allday-bar {
@@ -319,6 +324,10 @@
 
 .allday-chip.active small {
   color: rgba(255, 255, 255, .86);
+}
+
+[data-theme="dark"].high-contrast .allday-chip.active small {
+  color: inherit;
 }
 
 .kds-num {

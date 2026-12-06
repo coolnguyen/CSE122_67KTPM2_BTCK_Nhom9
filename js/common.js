@@ -197,7 +197,13 @@ window.announceSR = announceSR;
 
 // Định dạng ô CSV chuẩn RFC 4180 & chống CSV Formula Injection (=, +, -, @, \t, \r)
 function formatCsvCell(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
   let str = String(value ?? '');
+  if (/^-?\d+(\.\d+)?$/.test(str.trim())) {
+    return str.trim();
+  }
   if (/^[=+\-@\t\r]/.test(str)) {
     str = `'${str}`;
   }
@@ -233,8 +239,9 @@ function downloadCsvFile(filename, headers, rows) {
 window.formatCsvCell = formatCsvCell;
 window.downloadCsvFile = downloadCsvFile;
 
-// Chuông WebAudio cho Bếp & Thu ngân (an toàn khi headless hoặc tắt tiếng)
+// Chuông WebAudio cho Bếp & Thu ngân (tái sử dụng 1 AudioContext duy nhất, an toàn khi headless)
 const SOUND_MUTED_KEY = 'menumind:soundMuted';
+let sharedAudioCtx = null;
 
 function isSoundMuted() {
   try {
@@ -257,7 +264,13 @@ function playNotificationChime(kind = 'order') {
   const AudioCtx = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
   if (!AudioCtx) return false;
   try {
-    const ctx = new AudioCtx();
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      sharedAudioCtx.resume?.().catch?.(() => {});
+    }
+    const ctx = sharedAudioCtx;
     const notes = kind === 'alert'
       ? [{ f: 880, d: 0.14, t: 0 }, { f: 880, d: 0.16, t: 0.18 }]
       : kind === 'payment'
@@ -277,7 +290,6 @@ function playNotificationChime(kind = 'order') {
       osc.start(base + n.t);
       osc.stop(base + n.t + n.d + 0.02);
     });
-    setTimeout(() => ctx.close?.().catch?.(() => {}), 800);
     return true;
   } catch {
     return false;
@@ -287,26 +299,41 @@ window.isSoundMuted = isSoundMuted;
 window.toggleSoundMuted = toggleSoundMuted;
 window.playNotificationChime = playNotificationChime;
 
-// Chuông gọi phục vụ tại bàn (Service Bell)
+// Chuông gọi phục vụ tại bàn (Service Bell — tự động hết hạn sau 4 giờ tránh thông báo ma)
+const SERVICE_CALL_TTL_MS = 4 * 3600 * 1000;
+
 function getServiceCalls() {
   const list = getStore('serviceCalls', []);
-  return Array.isArray(list) ? list : [];
+  if (!Array.isArray(list)) return [];
+  const now = Date.now();
+  let mutated = false;
+  list.forEach(c => {
+    if (c && c.status === 'open') {
+      const ts = new Date(c.createdAt || 0).getTime();
+      if (!Number.isFinite(ts) || (now - ts) > SERVICE_CALL_TTL_MS) {
+        c.status = 'expired';
+        mutated = true;
+      }
+    }
+  });
+  if (mutated) setStore('serviceCalls', list, true);
+  return list;
 }
 
 function sendServiceCall(tableCode, reason, note = '') {
   const code = sanitizeTableCode(tableCode) || getActiveTable();
   const cleanReason = String(reason || 'Hỗ trợ tại bàn').trim().slice(0, 80);
   const calls = getServiceCalls();
-  // Tránh spam trùng cùng yêu cầu trong 60 giây
+  // Tránh spam trùng cùng yêu cầu đang mở trong 5 phút
   const recentDup = calls.find(c =>
     c.status === 'open' &&
     c.table === code &&
     c.reason === cleanReason &&
-    (Date.now() - new Date(c.createdAt).getTime()) < 60000
+    (Date.now() - new Date(c.createdAt).getTime()) < 300000
   );
   if (recentDup) return recentDup;
   const entry = {
-    id: `sc-${Date.now().toString(36)}`,
+    id: `sc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
     table: code,
     reason: cleanReason,
     note: String(note || '').trim().slice(0, 140),
@@ -327,9 +354,27 @@ function resolveServiceCall(callId) {
   setStore('serviceCalls', calls, false, { tableCode: item.table });
   return true;
 }
+
+function resolveTableServiceCalls(tableCode) {
+  const code = sanitizeTableCode(tableCode);
+  if (!code) return 0;
+  const calls = getServiceCalls();
+  let count = 0;
+  const nowIso = new Date().toISOString();
+  calls.forEach(c => {
+    if (c && c.status === 'open' && String(c.table || '').toUpperCase() === code) {
+      c.status = 'resolved';
+      c.resolvedAt = nowIso;
+      count += 1;
+    }
+  });
+  if (count > 0) setStore('serviceCalls', calls, false, { tableCode: code });
+  return count;
+}
 window.getServiceCalls = getServiceCalls;
 window.sendServiceCall = sendServiceCall;
 window.resolveServiceCall = resolveServiceCall;
+window.resolveTableServiceCalls = resolveTableServiceCalls;
 
 // Chuẩn hóa văn bản tiếng Việt phục vụ tìm kiếm thông minh có dấu & không dấu
 function normalizeViText(value) {
@@ -399,7 +444,7 @@ window.getActiveCurrency = getActiveCurrency;
 window.formatCompactMoney = formatCompactMoney;
 window.formatAovMetric = formatAovMetric;
 
-const uid = prefix => `${prefix}-${Date.now().toString(36).toUpperCase()}`;
+const uid = prefix => `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
 const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#039;', '"': '&quot;' }[ch]));
 window.escapeHTML = escapeHtml;
 window.escapeHtml = escapeHtml;
@@ -714,11 +759,31 @@ function toast(message, toneOrOptions = 'success') {
 // ==========================================================================
 const dialogReturnFocus = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
 const dialogLightDismissBound = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+const openDialogStack = [];
+window.openDialogStack = openDialogStack;
+
+function removeFromDialogStack(dialogEl) {
+  const idx = openDialogStack.lastIndexOf(dialogEl);
+  if (idx >= 0) openDialogStack.splice(idx, 1);
+}
 
 function restoreDialogFocus(dialogEl) {
-  if (!dialogEl || !dialogReturnFocus) return;
+  if (!dialogEl) return;
+  removeFromDialogStack(dialogEl);
+  if (!dialogReturnFocus) return;
   const prev = dialogReturnFocus.get(dialogEl);
   dialogReturnFocus.delete(dialogEl);
+  const topRemaining = openDialogStack.length > 0 ? openDialogStack[openDialogStack.length - 1] : null;
+  if (topRemaining && topRemaining.open && topRemaining.isConnected !== false) {
+    const insideTop = prev && (typeof topRemaining.contains === 'function' ? topRemaining.contains(prev) : true);
+    const target = insideTop
+      ? prev
+      : (topRemaining.querySelector?.('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])') || topRemaining);
+    if (target && target !== document.body && target.isConnected !== false && typeof target.focus === 'function') {
+      try { target.focus(); } catch {}
+    }
+    return;
+  }
   if (prev && prev !== document.body && prev.isConnected !== false && typeof prev.focus === 'function') {
     try { prev.focus(); } catch {}
   }
@@ -762,13 +827,18 @@ function attachDialogEnhancements(dialogEl) {
 // Tiện ích mở/đóng <dialog> an toàn trên mọi trình duyệt và môi trường kiểm thử tự động
 function openDialogSafe(dialogEl, options = {}) {
   if (!dialogEl) return;
-  if (dialogReturnFocus) {
-    const trigger = options.returnFocusTo || document?.activeElement;
-    if (trigger && trigger !== document.body) {
+  const alreadyOpen = Boolean(dialogEl.open);
+  if (dialogReturnFocus && !alreadyOpen) {
+    const inherited = options.inheritReturnFocusFrom ? dialogReturnFocus.get(options.inheritReturnFocusFrom) : null;
+    const trigger = options.returnFocusTo || inherited || document?.activeElement;
+    const insideSelf = typeof dialogEl.contains === 'function' && trigger ? dialogEl.contains(trigger) : false;
+    if (trigger && trigger !== document.body && !insideSelf) {
       dialogReturnFocus.set(dialogEl, trigger);
     }
   }
   attachDialogEnhancements(dialogEl);
+  removeFromDialogStack(dialogEl);
+  openDialogStack.push(dialogEl);
 
   if (typeof dialogEl.showModal === 'function') {
     try {
@@ -784,6 +854,7 @@ function openDialogSafe(dialogEl, options = {}) {
 
 function closeDialogSafe(dialogEl) {
   if (!dialogEl) return;
+  removeFromDialogStack(dialogEl);
   if (typeof dialogEl.close === 'function') {
     try {
       if (dialogEl.open) {
@@ -893,12 +964,12 @@ function confirmAction(options = {}) {
 
 window.confirmAction = confirmAction;
 
-// Hỗ trợ in riêng biệt cho Mã QR hoặc Phiếu Hóa Đơn không xung đột CSS @media print
+// Hỗ trợ in riêng biệt cho Mã QR, Phiếu Hóa Đơn hoặc Biên bản Z-Report không xung đột CSS @media print
 function printDialogWithMode(modeClass) {
-  document.body.classList.remove('print-qr', 'print-receipt');
+  document.body.classList.remove('print-qr', 'print-receipt', 'print-zreport');
   if (modeClass) document.body.classList.add(modeClass);
   const cleanup = () => {
-    document.body.classList.remove('print-qr', 'print-receipt');
+    document.body.classList.remove('print-qr', 'print-receipt', 'print-zreport');
     window.removeEventListener?.('afterprint', cleanup);
   };
   window.addEventListener?.('afterprint', cleanup);
@@ -1029,12 +1100,12 @@ function showTablePickerDialog(options = {}) {
         </details>
       ` : ''}
       <div class="dialog-actions">
-        <button type="button" class="button quiet" data-close="diner-table-picker-dialog">Tiếp tục xem tham khảo</button>
+        <button type="button" class="button quiet" data-close="diner-table-picker-dialog">${isBrowsing ? 'Tiếp tục xem tham khảo' : 'Đóng'}</button>
       </div>
     </div>
   `;
 
-  const applySelection = code => {
+  const applySelection = async code => {
     const clean = sanitizeTableCode(code);
     const errEl = dialogEl.querySelector('#err-table-picker');
     const target = tables.find(t => t.id === clean);
@@ -1058,6 +1129,17 @@ function showTablePickerDialog(options = {}) {
         errEl.classList.add('active');
       }
       return;
+    }
+    const isJoiningOccupied = target.status === 'occupied' && (isBrowsing || clean !== currentTable) && !hasStaffSession();
+    if (isJoiningOccupied) {
+      const ok = await confirmAction({
+        title: `Xác nhận ngồi cùng Bàn ${clean}`,
+        message: `Bàn ${clean} (${target.zone}) hiện đang có khách phục vụ. Chỉ chọn tiếp tục nếu bạn thực sự đang ngồi cùng bàn này để tránh gọi nhầm món vào hóa đơn người khác.`,
+        confirmLabel: `Đúng, tôi ngồi Bàn ${clean}`,
+        cancelLabel: 'Chọn bàn khác',
+        tone: 'primary'
+      });
+      if (!ok) return;
     }
     if (target.status === 'available') {
       target.status = 'occupied';
@@ -1090,7 +1172,7 @@ function showTablePickerDialog(options = {}) {
   });
 
   document.body.append(dialogEl);
-  openDialogSafe(dialogEl);
+  openDialogSafe(dialogEl, { returnFocusTo: options.returnFocusTo, inheritReturnFocusFrom: options.inheritReturnFocusFrom });
   dialogEl.querySelector?.('#diner-table-code-input')?.focus?.();
 }
 window.showTablePickerDialog = showTablePickerDialog;
@@ -1381,17 +1463,74 @@ function showReceiptDialog(tableCode = getActiveTable(), paymentId = '') {
   const discountVnd = Number(payment?.discount || 0);
   const totals = calculateSessionTotals(computedSubtotal, settings, discountVnd);
 
-  const finalTotal = isArchivedStandalonePaid
-    ? Number(payment?.amount || 0)
-    : (totals.grandTotal > 0 ? totals.grandTotal : Number(payment?.amount || 0));
-  const rateFactor = (1 + totals.serviceFeeRate / 100) * (1 + totals.vatRate / 100);
-  const displaySubtotal = (!isArchivedStandalonePaid && computedSubtotal > 0)
-    ? totals.subtotal
-    : Math.round(finalTotal / Math.max(1, rateFactor));
-  const displayServiceFee = (!isArchivedStandalonePaid && computedSubtotal > 0)
-    ? totals.serviceFee
-    : Math.max(0, finalTotal - displaySubtotal);
-  const displayVat = (!isArchivedStandalonePaid && computedSubtotal > 0) ? totals.vatAmount : 0;
+  const isPaidReceipt = Boolean(payment && payment.status === 'paid');
+  const hasPaidSnapshot = Boolean(
+    isPaidReceipt &&
+    Number.isFinite(Number(payment.subtotal)) &&
+    Number(payment.subtotal) > 0
+  );
+
+  let finalTotal;
+  let displaySubtotal;
+  let displayDiscount = totals.discount;
+  let displayServiceFeeRate = totals.serviceFeeRate;
+  let displayServiceFee;
+  let displayVatRate = totals.vatRate;
+  let displayVat;
+
+  if (hasPaidSnapshot) {
+    displaySubtotal = Number(payment.subtotal);
+    displayDiscount = Math.max(0, Number(payment.discount || 0));
+    displayServiceFeeRate = Number.isFinite(Number(payment.service_fee_rate))
+      ? Number(payment.service_fee_rate)
+      : totals.serviceFeeRate;
+    displayServiceFee = Number.isFinite(Number(payment.service_fee))
+      ? Number(payment.service_fee)
+      : Math.round(Math.max(0, displaySubtotal - displayDiscount) * (displayServiceFeeRate / 100));
+    displayVatRate = Number.isFinite(Number(payment.vat_rate))
+      ? Number(payment.vat_rate)
+      : totals.vatRate;
+    displayVat = Number.isFinite(Number(payment.vat_amount))
+      ? Number(payment.vat_amount)
+      : Math.round((Math.max(0, displaySubtotal - displayDiscount) + displayServiceFee) * (displayVatRate / 100));
+    finalTotal = Number.isFinite(Number(payment.amount)) ? Number(payment.amount) : totals.grandTotal;
+  } else if (isPaidReceipt && Number.isFinite(Number(payment.amount)) && Number(payment.amount) > 0) {
+    finalTotal = Number(payment.amount);
+    displayDiscount = Math.max(0, Number(payment.discount || 0));
+    displayServiceFeeRate = Number.isFinite(Number(payment.service_fee_rate))
+      ? Number(payment.service_fee_rate)
+      : totals.serviceFeeRate;
+    displayVatRate = Number.isFinite(Number(payment.vat_rate))
+      ? Number(payment.vat_rate)
+      : totals.vatRate;
+    const rateFactor = (1 + displayServiceFeeRate / 100) * (1 + displayVatRate / 100);
+    if (!isArchivedStandalonePaid && computedSubtotal > 0) {
+      displaySubtotal = computedSubtotal;
+      const net = Math.max(0, displaySubtotal - displayDiscount);
+      displayServiceFee = Number.isFinite(Number(payment.service_fee))
+        ? Number(payment.service_fee)
+        : Math.max(0, Math.round(net * (displayServiceFeeRate / 100)));
+      displayVat = Number.isFinite(Number(payment.vat_amount))
+        ? Number(payment.vat_amount)
+        : Math.max(0, finalTotal - net - displayServiceFee);
+    } else {
+      displaySubtotal = Math.round(finalTotal / Math.max(1, rateFactor));
+      displayServiceFee = Math.max(0, finalTotal - displaySubtotal);
+      displayVat = 0;
+    }
+  } else {
+    finalTotal = isArchivedStandalonePaid
+      ? Number(payment?.amount || 0)
+      : (totals.grandTotal > 0 ? totals.grandTotal : Number(payment?.amount || 0));
+    const rateFactor = (1 + totals.serviceFeeRate / 100) * (1 + totals.vatRate / 100);
+    displaySubtotal = (!isArchivedStandalonePaid && computedSubtotal > 0)
+      ? totals.subtotal
+      : Math.round(finalTotal / Math.max(1, rateFactor));
+    displayServiceFee = (!isArchivedStandalonePaid && computedSubtotal > 0)
+      ? totals.serviceFee
+      : Math.max(0, finalTotal - displaySubtotal);
+    displayVat = (!isArchivedStandalonePaid && computedSubtotal > 0) ? totals.vatAmount : 0;
+  }
 
   const methodLabels = { cash: 'Tiền mặt', card: 'Thẻ tín dụng / POS', bank_transfer: 'Chuyển khoản QR' };
   const refLabel = payment?.reference || `TAMTINH-${code}`;
@@ -1451,9 +1590,9 @@ function showReceiptDialog(tableCode = getActiveTable(), paymentId = '') {
       </div>
       <dl class="receipt-totals">
         <div><dt>Tạm tính (${targetOrders.length || 1} lần gọi)</dt><dd>${money(displaySubtotal)}</dd></div>
-        ${totals.discount > 0 ? `<div><dt>Giảm giá / Ưu đãi</dt><dd>−${money(totals.discount)}</dd></div>` : ''}
-        <div><dt>Phí phục vụ (${totals.serviceFeeRate}%)</dt><dd>${money(displayServiceFee)}</dd></div>
-        ${displayVat > 0 ? `<div><dt>Thuế VAT (${totals.vatRate}%)</dt><dd>${money(displayVat)}</dd></div>` : ''}
+        ${displayDiscount > 0 ? `<div><dt>Giảm giá / Ưu đãi</dt><dd>−${money(displayDiscount)}</dd></div>` : ''}
+        <div><dt>Phí phục vụ (${displayServiceFeeRate}%)</dt><dd>${money(displayServiceFee)}</dd></div>
+        ${displayVat > 0 ? `<div><dt>Thuế VAT (${displayVatRate}%)</dt><dd>${money(displayVat)}</dd></div>` : ''}
         ${payment?.method ? `<div><dt>Phương thức</dt><dd>${escapeHtml(methodLabels[payment.method] || payment.method)}</dd></div>` : ''}
         <div class="grand"><dt>Tổng thanh toán</dt><dd>${money(finalTotal)}</dd></div>
         ${Number(payment?.cash_tendered) > 0 ? `<div><dt>Khách đưa</dt><dd>${money(payment.cash_tendered)}</dd></div>` : ''}
@@ -1669,7 +1808,6 @@ function cacheData(data) {
 // Kiểm tra người dùng có đang gõ phím, có biểu mẫu chưa lưu (dirty), sửa nội dung AI hoặc mở hộp thoại không
 function isUserInteractingWithForm() {
   if (document.querySelector('dialog[open]')) return true;
-  if (document.querySelector('details[open]')) return true;
   if (document.querySelector('[data-dirty="true"]')) return true;
   const active = document.activeElement;
   if (!active || active === document.body) return false;
@@ -1687,21 +1825,33 @@ let deferredRealtimeBannerEl = null;
 
 function patchLiveWaitNodes() {
   const nodes = document.querySelectorAll?.('[data-live-wait-order]');
-  if (!nodes || !nodes.length) return false;
+  const avgNodes = document.querySelectorAll?.('[data-live-avg-wait]');
+  if ((!nodes || !nodes.length) && (!avgNodes || !avgNodes.length)) return false;
   const orders = getStore('orders', appData.orders || []);
   const threshold = getAlertThreshold();
   const alertsOn = isLateAlertEnabled();
-  nodes.forEach(el => {
-    const id = el.dataset.liveWaitOrder;
-    const o = orders.find(x => x.id === id);
-    if (!o) return;
-    const done = ['served', 'cancelled'].includes(o.status);
-    const wait = getOrderWait(o);
-    const isLate = alertsOn && wait >= threshold && !done;
-    const label = formatOrderWaitLabel(o);
-    el.textContent = isLate && el.dataset.liveWaitSuffix !== 'none' ? `${label} · Trễ` : label;
-    el.classList?.toggle('late', isLate);
-  });
+  if (nodes && nodes.length) {
+    nodes.forEach(el => {
+      const id = el.dataset.liveWaitOrder;
+      const o = orders.find(x => x.id === id);
+      if (!o) return;
+      const done = ['served', 'cancelled'].includes(o.status);
+      const wait = getOrderWait(o);
+      const isLate = alertsOn && wait >= threshold && !done;
+      const label = formatOrderWaitLabel(o);
+      el.textContent = isLate && el.dataset.liveWaitSuffix !== 'none' ? `${label} · Trễ` : label;
+      el.classList?.toggle('late', isLate);
+    });
+  }
+  if (avgNodes && avgNodes.length) {
+    const activeOrders = orders.filter(o => ['new', 'cooking', 'ready'].includes(o.status));
+    const avg = activeOrders.length
+      ? Math.round(activeOrders.reduce((s, o) => s + getOrderWait(o), 0) / activeOrders.length)
+      : 0;
+    avgNodes.forEach(el => {
+      el.textContent = `${avg} phút`;
+    });
+  }
   return true;
 }
 
@@ -1928,7 +2078,10 @@ function resetSettingsOnly(defaults = null) {
     alerts: true,
     alertTime: 15,
     dark: false,
-    language: 'vi'
+    language: 'vi',
+    bankName: '',
+    bankAccount: '',
+    bankHolder: ''
   };
   setStore('settings', { ...fallbackSettings, updatedAt: new Date().toISOString() });
   applySystemSettingsToDOM();
@@ -2024,18 +2177,38 @@ function getCommandPaletteItems(query = '') {
   const isDark = document.documentElement?.getAttribute?.('data-theme') === 'dark';
   items.push(
     { id: 'act-theme', group: 'Thao tác nhanh', title: isDark ? 'Chuyển sang Giao diện Sáng' : 'Chuyển sang Giao diện Tối', subtitle: 'Đổi chế độ hiển thị ngay lập tức', keywords: 'theme sang toi dark light mode', run: () => typeof toggleTheme === 'function' && toggleTheme() },
-    { id: 'act-table', group: 'Thao tác nhanh', title: 'Chọn / Đổi bàn phục vụ', subtitle: `Bàn hiện tại: ${getActiveTable()}`, keywords: 'chon ban doi ban table picker qr', run: () => showTablePickerDialog() },
-    { id: 'act-sound', group: 'Thao tác nhanh', title: isSoundMuted() ? 'Bật âm báo bếp & thu ngân' : 'Tắt tiếng âm báo bếp & thu ngân', subtitle: isSoundMuted() ? 'Đang tắt tiếng' : 'Đang bật chuông WebAudio', keywords: 'am thanh chuong mute sound bep', run: () => { const muted = toggleSoundMuted(); toast(muted ? 'Đã tắt âm báo bếp' : 'Đã bật âm báo bếp', 'info'); if (!muted) playNotificationChime('order'); } },
-    { id: 'act-shortcuts', group: 'Thao tác nhanh', title: 'Xem bảng phím tắt (?)', subtitle: 'Danh sách phím tắt điều hướng nhanh', keywords: 'phim tat shortcuts help tro giup', run: () => openShortcutsModal() }
+    { id: 'act-table', group: 'Thao tác nhanh', title: 'Chọn / Đổi bàn phục vụ', subtitle: `Bàn hiện tại: ${getActiveTable()}`, keywords: 'chon ban doi ban table picker qr', run: ctx => showTablePickerDialog({ returnFocusTo: ctx?.returnFocusTo }) }
   );
+  if (role) {
+    items.push({
+      id: 'act-sound',
+      group: 'Thao tác nhanh',
+      title: isSoundMuted() ? 'Bật âm báo bếp & thu ngân' : 'Tắt tiếng âm báo bếp & thu ngân',
+      subtitle: isSoundMuted() ? 'Đang tắt tiếng' : 'Đang bật chuông WebAudio',
+      keywords: 'am thanh chuong mute sound bep',
+      run: () => {
+        const muted = toggleSoundMuted();
+        toast(muted ? 'Đã tắt âm báo bếp' : 'Đã bật âm báo bếp', 'info');
+        if (!muted) playNotificationChime('order');
+      }
+    });
+  }
+  items.push({
+    id: 'act-shortcuts',
+    group: 'Thao tác nhanh',
+    title: 'Xem bảng phím tắt (?)',
+    subtitle: 'Danh sách phím tắt điều hướng nhanh',
+    keywords: 'phim tat shortcuts help tro giup',
+    run: ctx => openShortcutsModal({ returnFocusTo: ctx?.returnFocusTo })
+  });
 
-  // Tìm trực tiếp đơn đang hoạt động (cho nhân sự)
+  // Lọc toàn bộ đơn đang hoạt động, bàn ăn và món ăn TRƯỚC khi giới hạn kết quả
   if (role && ['kitchen', 'manager', 'admin', 'service'].includes(role)) {
-    const orders = getStore('orders', appData.orders || []).filter(o => ['new', 'cooking', 'ready'].includes(o.status)).slice(0, 8);
+    const orders = getStore('orders', appData.orders || []).filter(o => ['new', 'cooking', 'ready'].includes(o.status));
     orders.forEach(o => {
       const targetHref = ['kitchen', 'manager', 'admin'].includes(role)
         ? resolvePageUrl(`kitchen-order-detail.html?id=${encodeURIComponent(o.id)}`)
-        : resolvePageUrl('manager-table-management.html');
+        : resolvePageUrl(`manager-table-management.html?table=${encodeURIComponent(o.table)}`);
       items.push({
         id: `ord-${o.id}`,
         group: 'Đơn đang hoạt động',
@@ -2046,22 +2219,25 @@ function getCommandPaletteItems(query = '') {
       });
     });
 
-    const tables = getStore('tables', appData.tables || []).slice(0, 12);
-    tables.forEach(t => {
-      items.push({
-        id: `tbl-${t.id}`,
-        group: 'Bàn ăn',
-        title: `Bàn ${t.id} (${t.zone}) · ${statusLabel(t.status)}`,
-        subtitle: `${t.seats} chỗ ngồi · Mở sơ đồ bàn`,
-        href: resolvePageUrl(`manager-table-management.html?table=${encodeURIComponent(t.id)}`),
-        keywords: `ban ${t.id} ${t.zone} ${statusLabel(t.status)}`
+    // Chỉ vai trò phục vụ / quản lý / quản trị có quyền truy cập trang Sơ đồ bàn
+    if (['service', 'manager', 'admin'].includes(role)) {
+      const tables = getStore('tables', appData.tables || []);
+      tables.forEach(t => {
+        items.push({
+          id: `tbl-${t.id}`,
+          group: 'Bàn ăn',
+          title: `Bàn ${t.id} (${t.zone}) · ${statusLabel(t.status)}`,
+          subtitle: `${t.seats} chỗ ngồi · Mở sơ đồ bàn`,
+          href: resolvePageUrl(`manager-table-management.html?table=${encodeURIComponent(t.id)}`),
+          keywords: `ban ${t.id} ${t.zone} ${statusLabel(t.status)}`
+        });
       });
-    });
+    }
   }
 
-  // Tìm trực tiếp món ăn đang mở bán
+  // Tìm trực tiếp toàn bộ món ăn đang mở bán (lọc trước khi cắt trang kết quả)
   const menuItems = getStore('menuItems', appData.menuItems || []);
-  menuItems.filter(m => m.available).slice(0, 24).forEach(m => {
+  menuItems.filter(m => m.available).forEach(m => {
     items.push({
       id: `dish-${m.id}`,
       group: 'Thực đơn món ăn',
@@ -2120,23 +2296,40 @@ function openCommandPalette() {
   const listEl = dialogEl.querySelector('#cmd-palette-listbox');
   const inputEl = dialogEl.querySelector('#cmd-palette-input');
 
+  const updateActiveOption = (scrollIntoView = true) => {
+    if (!listEl || !currentItems.length) return;
+    const opts = listEl.querySelectorAll('.cmd-option');
+    opts.forEach((btn, idx) => {
+      const isAct = idx === activeIndex;
+      btn.classList.toggle('is-active', isAct);
+      btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    });
+    const activeId = `cmd-opt-${activeIndex}`;
+    inputEl?.setAttribute('aria-activedescendant', activeId);
+    if (scrollIntoView) {
+      listEl.querySelector(`#${activeId}`)?.scrollIntoView?.({ block: 'nearest' });
+    }
+  };
+
   const executeItem = item => {
     if (!item) return;
+    const chainedReturnFocus = dialogReturnFocus ? dialogReturnFocus.get(dialogEl) : null;
     closeDialogSafe(dialogEl);
     if (typeof item.run === 'function') {
-      item.run();
+      item.run({ returnFocusTo: chainedReturnFocus });
     } else if (item.href) {
       location.href = item.href;
     }
   };
 
-  const renderList = () => {
+  const renderList = (announce = false) => {
     currentItems = getCommandPaletteItems(inputEl?.value || '');
     if (activeIndex >= currentItems.length) activeIndex = 0;
     if (!listEl) return;
     if (!currentItems.length) {
       listEl.innerHTML = `<p class="cmd-empty">Không tìm thấy kết quả khớp "${escapeHtml(inputEl?.value || '')}"</p>`;
       inputEl?.removeAttribute('aria-activedescendant');
+      if (announce) announceSR('Không tìm thấy kết quả phù hợp');
       return;
     }
     let lastGroup = '';
@@ -2148,7 +2341,7 @@ function openCommandPalette() {
       const optId = `cmd-opt-${idx}`;
       return `
         ${groupHtml}
-        <button type="button" id="${optId}" role="option" class="cmd-option ${idx === activeIndex ? 'is-active' : ''}" aria-selected="${idx === activeIndex ? 'true' : 'false'}" data-cmd-idx="${idx}">
+        <button type="button" tabindex="-1" id="${optId}" role="option" class="cmd-option ${idx === activeIndex ? 'is-active' : ''}" aria-selected="${idx === activeIndex ? 'true' : 'false'}" data-cmd-idx="${idx}">
           <span>
             <strong>${escapeHtml(item.title)}</strong>
             <small>${escapeHtml(item.subtitle || '')}</small>
@@ -2157,14 +2350,23 @@ function openCommandPalette() {
         </button>
       `;
     }).join('');
-    inputEl?.setAttribute('aria-activedescendant', `cmd-opt-${activeIndex}`);
-    const activeNode = listEl.querySelector(`#cmd-opt-${activeIndex}`);
-    activeNode?.scrollIntoView?.({ block: 'nearest' });
+    updateActiveOption(true);
+    if (announce) announceSR(`Tìm thấy ${currentItems.length} kết quả`);
   };
 
   inputEl?.addEventListener?.('input', () => {
     activeIndex = 0;
-    renderList();
+    renderList(true);
+  });
+
+  listEl?.addEventListener?.('pointermove', ev => {
+    const opt = ev.target?.closest?.('[data-cmd-idx]');
+    if (!opt) return;
+    const idx = Number(opt.dataset.cmdIdx);
+    if (Number.isInteger(idx) && idx !== activeIndex && idx >= 0 && idx < currentItems.length) {
+      activeIndex = idx;
+      updateActiveOption(false);
+    }
   });
 
   dialogEl.addEventListener?.('keydown', ev => {
@@ -2172,15 +2374,27 @@ function openCommandPalette() {
       ev.preventDefault();
       if (currentItems.length) {
         activeIndex = (activeIndex + 1) % currentItems.length;
-        renderList();
+        updateActiveOption(true);
       }
     } else if (ev.key === 'ArrowUp') {
       ev.preventDefault();
       if (currentItems.length) {
         activeIndex = (activeIndex - 1 + currentItems.length) % currentItems.length;
-        renderList();
+        updateActiveOption(true);
       }
-    } else if (ev.key === 'Enter') {
+    } else if (ev.key === 'Home' && (ev.target !== inputEl || !inputEl.value)) {
+      ev.preventDefault();
+      if (currentItems.length) {
+        activeIndex = 0;
+        updateActiveOption(true);
+      }
+    } else if (ev.key === 'End' && (ev.target !== inputEl || !inputEl.value)) {
+      ev.preventDefault();
+      if (currentItems.length) {
+        activeIndex = currentItems.length - 1;
+        updateActiveOption(true);
+      }
+    } else if (ev.key === 'Enter' && ev.target === inputEl) {
       ev.preventDefault();
       executeItem(currentItems[activeIndex]);
     }
@@ -2195,12 +2409,12 @@ function openCommandPalette() {
 
   document.body.append(dialogEl);
   openDialogSafe(dialogEl);
-  renderList();
+  renderList(false);
   inputEl?.focus?.();
 }
 window.openCommandPalette = openCommandPalette;
 
-function openShortcutsModal() {
+function openShortcutsModal(options = {}) {
   if (!document?.body || typeof document.createElement !== 'function') return;
   document.querySelector('#menumind-shortcuts-dialog')?.remove();
 
@@ -2240,7 +2454,7 @@ function openShortcutsModal() {
     </div>
   `;
   document.body.append(dialogEl);
-  openDialogSafe(dialogEl);
+  openDialogSafe(dialogEl, options);
 }
 window.openShortcutsModal = openShortcutsModal;
 
@@ -2251,6 +2465,49 @@ function isTypingTarget(target) {
   return tag === 'input' || tag === 'textarea' || tag === 'select';
 }
 window.isTypingTarget = isTypingTarget;
+
+// Thông báo trạng thái kết nối mạng (ngoại tuyến / đã kết nối lại)
+let networkBannerTimer = null;
+function showNetworkStatusBanner(isOnline) {
+  if (!document?.body || typeof document.createElement !== 'function') return;
+  if (networkBannerTimer) {
+    clearTimeout(networkBannerTimer);
+    networkBannerTimer = null;
+  }
+  document.querySelector('#network-status-banner')?.remove();
+  const banner = document.createElement('div');
+  banner.id = 'network-status-banner';
+  banner.className = `network-status-banner ${isOnline ? 'is-online' : 'is-offline'}`;
+  banner.setAttribute('role', 'status');
+  banner.setAttribute('aria-live', 'polite');
+  banner.innerHTML = isOnline
+    ? `<span>✓ Đã kết nối lại mạng — Dữ liệu vận hành đã sẵn sàng đồng bộ.</span><button type="button" class="icon-button" data-action="dismiss-network-banner" aria-label="Đóng thông báo mạng">×</button>`
+    : `<span>⚠ Mất kết nối mạng — Bạn vẫn có thể tiếp tục thao tác; dữ liệu được lưu an toàn cục bộ và tự đồng bộ khi có mạng.</span><button type="button" class="icon-button" data-action="dismiss-network-banner" aria-label="Đóng thông báo mạng">×</button>`;
+  const header = document.querySelector('.site-header');
+  if (header && header.parentNode) {
+    header.parentNode.insertBefore(banner, header.nextSibling);
+  } else {
+    document.body.prepend(banner);
+  }
+  if (isOnline) {
+    networkBannerTimer = setTimeout(() => {
+      document.querySelector('#network-status-banner')?.remove();
+    }, 4000);
+  }
+}
+
+window.addEventListener('offline', () => showNetworkStatusBanner(false));
+window.addEventListener('online', () => {
+  showNetworkStatusBanner(true);
+  triggerRealtimeRender('online');
+});
+if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => showNetworkStatusBanner(false), { once: true });
+  } else {
+    showNetworkStatusBanner(false);
+  }
+}
 
 // Global modal & interaction listeners
 document.addEventListener('click', async e => {
@@ -2264,6 +2521,10 @@ document.addEventListener('click', async e => {
   }
   if (b.dataset.action === 'dismiss-deferred-banner') {
     clearDeferredRealtimeBanner();
+    return;
+  }
+  if (b.dataset.action === 'dismiss-network-banner') {
+    document.querySelector('#network-status-banner')?.remove();
     return;
   }
   if (b.dataset.action === 'open-command-palette') {
@@ -2282,6 +2543,9 @@ document.addEventListener('click', async e => {
   }
   if (b.hasAttribute('data-print-receipt')) {
     printDialogWithMode('print-receipt');
+  }
+  if (b.hasAttribute('data-print-zreport')) {
+    printDialogWithMode('print-zreport');
   }
   if (b.hasAttribute('data-copy-qr')) {
     const input = document.querySelector('#qr-order-url');
@@ -2318,9 +2582,12 @@ document.addEventListener('keydown', e => {
     return;
   }
 
-  // Ctrl/Cmd + S kích hoạt nút lưu chính trên trang (nếu có)
+  // Ctrl/Cmd + S kích hoạt nút lưu chính trên trang (ưu tiên [data-shortcut-save] trước các nút phụ)
   if (hasMod && key.toLowerCase() === 's') {
-    const saveBtn = document.querySelector('[data-shortcut-save], #btn-save-settings, [data-update-order]');
+    const saveBtn =
+      document.querySelector('[data-shortcut-save]') ||
+      document.querySelector('#btn-save-settings') ||
+      document.querySelector('[data-update-order]');
     if (saveBtn && !saveBtn.disabled) {
       e.preventDefault();
       saveBtn.click?.();
@@ -2329,8 +2596,19 @@ document.addEventListener('keydown', e => {
   }
 
   if (key === 'Escape') {
-    const openDialogs = [...document.querySelectorAll('dialog[open]')];
-    const topmost = openDialogs[openDialogs.length - 1];
+    let topmost = null;
+    while (openDialogStack.length) {
+      const candidate = openDialogStack[openDialogStack.length - 1];
+      if (candidate && candidate.open && candidate.isConnected !== false) {
+        topmost = candidate;
+        break;
+      }
+      openDialogStack.pop();
+    }
+    if (!topmost) {
+      const openDialogs = [...document.querySelectorAll('dialog[open]')];
+      topmost = openDialogs[openDialogs.length - 1] || null;
+    }
     if (topmost) {
       e.preventDefault();
       closeDialogSafe(topmost);

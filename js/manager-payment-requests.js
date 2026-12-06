@@ -35,8 +35,25 @@ function paymentTime(value) {
     : date.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
 }
 
-function computeShiftSummary(payments) {
-  const paid = payments.filter(p => p.status === 'paid');
+function getShiftHistory() {
+  const list = getStore('shifts', []);
+  return Array.isArray(list) ? list : [];
+}
+
+function getCurrentShiftCutoff() {
+  const shifts = getShiftHistory();
+  return shifts.length && shifts[0]?.closedAt ? shifts[0].closedAt : null;
+}
+
+function computeShiftSummary(payments, cutoffIso = undefined) {
+  const effectiveCutoff = cutoffIso === undefined ? getCurrentShiftCutoff() : cutoffIso;
+  const cutoffMs = effectiveCutoff ? new Date(effectiveCutoff).getTime() : 0;
+  const paid = payments.filter(p => {
+    if (p.status !== 'paid') return false;
+    if (!cutoffMs || Number.isNaN(cutoffMs)) return true;
+    const paidMs = new Date(p.paid_at || p.created_at || 0).getTime();
+    return Number.isFinite(paidMs) && paidMs > cutoffMs;
+  });
   const pending = payments.filter(p => p.status === 'pending');
   const cashTotal = paid.filter(p => p.method === 'cash').reduce((s, p) => s + Number(p.amount || 0), 0);
   const transferTotal = paid.filter(p => p.method === 'bank_transfer').reduce((s, p) => s + Number(p.amount || 0), 0);
@@ -45,6 +62,7 @@ function computeShiftSummary(payments) {
   const grandPaid = cashTotal + transferTotal + cardTotal;
   const pendingTotal = pending.reduce((s, p) => s + Number(p.amount || 0), 0);
   return {
+    cutoffIso: effectiveCutoff || null,
     paidCount: paid.length,
     pendingCount: pending.length,
     cashTotal,
@@ -55,11 +73,15 @@ function computeShiftSummary(payments) {
     pendingTotal
   };
 }
+window.computeShiftSummary = computeShiftSummary;
 
 function renderShiftReconciliation(payments) {
   const host = document.querySelector('#shift-reconciliation');
   if (!host) return;
   const s = computeShiftSummary(payments);
+  const cutoffNote = s.cutoffIso
+    ? `<small>Ca từ ${paymentTime(s.cutoffIso)}</small>`
+    : '';
   host.innerHTML = `
     <div class="reconcile-cell">
       <span>💵 Thực thu tiền mặt</span>
@@ -76,9 +98,22 @@ function renderShiftReconciliation(payments) {
     <div class="reconcile-cell highlight">
       <span>✓ Tổng thực thu ca (${s.paidCount} hóa đơn)</span>
       <strong>${money(s.grandPaid)}</strong>
-      ${s.discountTotal > 0 ? `<small>Đã giảm giá: ${money(s.discountTotal)}</small>` : ''}
+      ${s.discountTotal > 0 ? `<small>Đã giảm giá: ${money(s.discountTotal)}</small>` : cutoffNote}
     </div>
   `;
+}
+
+function getFilteredPayments(allPayments) {
+  const query = (document.querySelector('#payment-search')?.value || '').trim();
+  const methodFilter = document.querySelector('#payment-method-filter')?.value || 'all';
+  return allPayments.filter(p => {
+    const matchMethod = methodFilter === 'all' || p.method === methodFilter;
+    const searchable = `${p.table_code || ''} ${p.reference || ''} ${paymentMethodLabel(p.method)} ${p.confirmed_by || ''}`;
+    const matchQuery = typeof matchesSearchText === 'function'
+      ? matchesSearchText(searchable, query)
+      : (!query || searchable.toLowerCase().includes(query.toLowerCase()));
+    return matchMethod && matchQuery;
+  });
 }
 
 function paymentRequestTable(payments, showAction) {
@@ -147,20 +182,10 @@ function managerPaymentsPage() {
     if (m) m.value = saved.method;
   }
 
-  const query = (document.querySelector('#payment-search')?.value || '').trim();
-  const methodFilter = document.querySelector('#payment-method-filter')?.value || 'all';
-
   const allPayments = getStore('payments', appData.payments || []);
   renderShiftReconciliation(allPayments);
 
-  const filtered = allPayments.filter(p => {
-    const matchMethod = methodFilter === 'all' || p.method === methodFilter;
-    const searchable = `${p.table_code || ''} ${p.reference || ''} ${paymentMethodLabel(p.method)} ${p.confirmed_by || ''}`;
-    const matchQuery = typeof matchesSearchText === 'function'
-      ? matchesSearchText(searchable, query)
-      : (!query || searchable.toLowerCase().includes(query.toLowerCase()));
-    return matchMethod && matchQuery;
-  });
+  const filtered = getFilteredPayments(allPayments);
 
   const sorted = [...filtered].sort(
     (a, b) => Number(a.status !== 'pending') - Number(b.status !== 'pending') || new Date(b.created_at) - new Date(a.created_at)
@@ -183,7 +208,7 @@ function managerPaymentsPage() {
   if (pendingTotalEl) pendingTotalEl.textContent = money(pendingTotal);
   if (cashCount) cashCount.textContent = allPending.filter(payment => payment.method === 'cash').length;
   if (cardCount) cardCount.textContent = allPending.filter(payment => payment.method !== 'cash').length;
-  if (pendingSecTitle) pendingSecTitle.textContent = `Bàn bật cờ thanh toán · ${pending.length}`;
+  if (pendingSecTitle) pendingSecTitle.textContent = `Bàn yêu cầu thanh toán · ${pending.length}`;
   if (histSecTitle) histSecTitle.textContent = `Lịch sử thanh toán gần đây · ${completed.length}`;
   if (pendingTable) pendingTable.innerHTML = paymentRequestTable(pending, true);
   if (historyTable) historyTable.innerHTML = paymentRequestTable(completed, false);
@@ -198,7 +223,13 @@ function openCashierConfirmDialog(paymentId) {
   const tableOrders = typeof getSessionOrders === 'function'
     ? getSessionOrders(payment.table_code).filter(o => o.status !== 'cancelled')
     : [];
-  const baseSubtotal = Number(payment.subtotal) || (typeof calculateSessionTotals === 'function' ? calculateSessionTotals(tableOrders).subtotal : Number(payment.amount || 0));
+  const rates = typeof getBillingRates === 'function' ? getBillingRates() : { serviceFeeRate: 5, vatRate: 0 };
+  const rateFactor = (1 + rates.serviceFeeRate / 100) * (1 + rates.vatRate / 100);
+  const baseSubtotal = tableOrders.length && typeof calculateSessionTotals === 'function'
+    ? calculateSessionTotals(tableOrders).subtotal
+    : (Number(payment.subtotal) > 0
+        ? Number(payment.subtotal)
+        : Math.round(Number(payment.amount || 0) / Math.max(1, rateFactor)) + Math.max(0, Number(payment.discount || 0)));
 
   const dialogEl = document.createElement('dialog');
   dialogEl.id = 'confirm-cashier-dialog';
@@ -223,7 +254,7 @@ function openCashierConfirmDialog(paymentId) {
           </select>
         </label>
         <label>Giảm giá / Khuyến mãi (₫)
-          <input id="cashier-discount" name="discount" type="number" min="0" max="${Math.max(0, baseSubtotal)}" step="1000" value="${Number(payment.discount || 0)}">
+          <input id="cashier-discount" name="discount" type="number" min="0" max="${Math.max(0, baseSubtotal)}" step="1000" value="${Math.min(Math.max(0, baseSubtotal), Math.max(0, Number(payment.discount || 0)))}">
         </label>
       </div>
 
@@ -253,7 +284,8 @@ function openCashierConfirmDialog(paymentId) {
 
   const recalcView = () => {
     const method = dialogEl.querySelector('#cashier-method')?.value || 'cash';
-    const discount = Math.max(0, Number(dialogEl.querySelector('#cashier-discount')?.value || 0));
+    const rawDiscount = Number(dialogEl.querySelector('#cashier-discount')?.value || 0);
+    const discount = Math.min(Math.max(0, baseSubtotal), Math.max(0, Number.isFinite(rawDiscount) ? rawDiscount : 0));
     const totals = typeof calculateSessionTotals === 'function'
       ? calculateSessionTotals(tableOrders.length ? tableOrders : baseSubtotal, null, discount)
       : { subtotal: baseSubtotal, discount, serviceFeeRate: 5, serviceFee: Math.round(Math.max(0, baseSubtotal - discount) * 0.05), vatRate: 0, vatAmount: 0, grandTotal: Math.max(0, baseSubtotal - discount) + Math.round(Math.max(0, baseSubtotal - discount) * 0.05) };
@@ -273,12 +305,16 @@ function openCashierConfirmDialog(paymentId) {
     const cashSection = dialogEl.querySelector('#cashier-cash-section');
     if (cashSection) cashSection.hidden = method !== 'cash';
 
-    const tendered = Number(dialogEl.querySelector('#cashier-tendered')?.value || 0);
+    const tenderedStr = String(dialogEl.querySelector('#cashier-tendered')?.value || '').trim();
+    const tendered = Number(tenderedStr || 0);
     const changeBox = dialogEl.querySelector('#cashier-change-box');
     if (changeBox && method === 'cash') {
-      if (!tendered) {
+      if (!tenderedStr) {
         changeBox.textContent = 'Nhập số tiền khách đưa để tính nhanh tiền thối (không bắt buộc).';
         changeBox.className = 'cashier-change-box';
+      } else if (tendered < 0) {
+        changeBox.textContent = 'Số tiền khách đưa không được âm.';
+        changeBox.className = 'cashier-change-box warn';
       } else if (tendered < currentGrandTotal) {
         changeBox.textContent = `Còn thiếu ${money(currentGrandTotal - tendered)} so với tổng cần thu.`;
         changeBox.className = 'cashier-change-box warn';
@@ -305,11 +341,23 @@ function openCashierConfirmDialog(paymentId) {
   dialogEl.addEventListener('submit', async ev => {
     ev.preventDefault();
     const method = dialogEl.querySelector('#cashier-method')?.value || payment.method;
-    const discount = Math.max(0, Number(dialogEl.querySelector('#cashier-discount')?.value || 0));
-    const rawTendered = Number(dialogEl.querySelector('#cashier-tendered')?.value || 0);
-    if (method === 'cash' && rawTendered > 0 && rawTendered < currentGrandTotal) {
-      toast('Số tiền khách đưa nhỏ hơn tổng cần thu', 'error');
+    const rawDiscount = Number(dialogEl.querySelector('#cashier-discount')?.value || 0);
+    if (!Number.isFinite(rawDiscount) || rawDiscount < 0 || rawDiscount > baseSubtotal) {
+      toast(`Số tiền giảm giá phải từ 0 đến ${money(baseSubtotal)}`, 'error');
       return;
+    }
+    const discount = Math.round(rawDiscount);
+    const tenderedStr = String(dialogEl.querySelector('#cashier-tendered')?.value || '').trim();
+    const rawTendered = Number(tenderedStr || 0);
+    if (method === 'cash' && tenderedStr !== '') {
+      if (!Number.isFinite(rawTendered) || rawTendered < 0) {
+        toast('Số tiền khách đưa không hợp lệ', 'error');
+        return;
+      }
+      if (rawTendered < currentGrandTotal) {
+        toast('Số tiền khách đưa nhỏ hơn tổng cần thu', 'error');
+        return;
+      }
     }
     const btn = dialogEl.querySelector('#btn-submit-cashier');
     const run = async () => {
@@ -317,7 +365,7 @@ function openCashierConfirmDialog(paymentId) {
         await confirmPaymentRemote(paymentId, {
           method,
           discount,
-          cashTendered: method === 'cash' && rawTendered > 0 ? rawTendered : null,
+          cashTendered: method === 'cash' && rawTendered > 0 ? rawTendered : 0,
           cashChange: method === 'cash' && rawTendered >= currentGrandTotal ? rawTendered - currentGrandTotal : 0
         });
         closeDialogSafe(dialogEl);
@@ -351,9 +399,9 @@ function openManualCheckoutDialog() {
       : [];
     const totals = typeof calculateSessionTotals === 'function'
       ? calculateSessionTotals(orders)
-      : { grandTotal: orders.reduce((s, o) => s + calculateOrderTotal(o), 0) };
+      : { subtotal: orders.reduce((s, o) => s + calculateOrderTotal(o), 0), grandTotal: orders.reduce((s, o) => s + calculateOrderTotal(o), 0) };
     if (!orders.length || totals.grandTotal <= 0) return null;
-    return { id: t.id, zone: t.zone, ordersCount: orders.length, total: totals.grandTotal };
+    return { id: t.id, zone: t.zone, orders, ordersCount: orders.length, subtotal: totals.subtotal, total: totals.grandTotal };
   }).filter(Boolean);
 
   const dialogEl = document.createElement('dialog');
@@ -368,7 +416,7 @@ function openManualCheckoutDialog() {
     </div>
     ${eligible.length === 0
       ? `<div class="dialog-body">
-           <p>Hiện không có bàn đang dùng nào có đơn chưa thanh toán (các bàn có đơn đều đã bật cờ thanh toán hoặc đã chốt).</p>
+           <p>Hiện không có bàn đang dùng nào có đơn chưa thanh toán (các bàn có đơn đều đã gửi yêu cầu thanh toán hoặc đã chốt).</p>
            <div class="dialog-actions"><button type="button" class="button primary" data-close="manual-payment-dialog">Đóng</button></div>
          </div>`
       : `<form id="manual-checkout-form" class="dialog-body">
@@ -389,6 +437,7 @@ function openManualCheckoutDialog() {
                <input id="manual-pay-discount" name="discount" type="number" min="0" step="1000" value="0">
              </label>
            </div>
+           <div id="manual-pay-preview" class="cashier-summary"></div>
            <label class="checkbox-inline">
              <input id="manual-pay-confirm-now" type="checkbox" checked>
              <span>Xác nhận đã thu đủ tiền &amp; đóng phiên QR ngay lập tức</span>
@@ -401,11 +450,41 @@ function openManualCheckoutDialog() {
     }
   `;
 
+  const updateManualPreview = () => {
+    const tableCode = dialogEl.querySelector('#manual-pay-table')?.value;
+    const entry = eligible.find(x => x.id === tableCode);
+    const previewEl = dialogEl.querySelector('#manual-pay-preview');
+    const discInp = dialogEl.querySelector('#manual-pay-discount');
+    if (!entry || !previewEl) return;
+    if (discInp) discInp.max = String(Math.max(0, entry.subtotal));
+    const rawDisc = Number(discInp?.value || 0);
+    const disc = Math.min(Math.max(0, entry.subtotal), Math.max(0, Number.isFinite(rawDisc) ? rawDisc : 0));
+    const totals = typeof calculateSessionTotals === 'function'
+      ? calculateSessionTotals(entry.orders, null, disc)
+      : { subtotal: entry.subtotal, discount: disc, serviceFeeRate: 5, serviceFee: 0, vatRate: 0, vatAmount: 0, grandTotal: Math.max(0, entry.total - disc) };
+    previewEl.innerHTML = `
+      <div><span>Tạm tính (${entry.ordersCount} đơn)</span><strong>${money(totals.subtotal)}</strong></div>
+      ${totals.discount > 0 ? `<div class="discount-row"><span>Giảm giá</span><strong>−${money(totals.discount)}</strong></div>` : ''}
+      ${totals.serviceFeeRate > 0 ? `<div><span>Phí phục vụ (${totals.serviceFeeRate}%)</span><strong>${money(totals.serviceFee)}</strong></div>` : ''}
+      ${totals.vatRate > 0 ? `<div><span>Thuế VAT (${totals.vatRate}%)</span><strong>${money(totals.vatAmount)}</strong></div>` : ''}
+      <div class="total-row"><span>Tổng thực thu</span><strong>${money(totals.grandTotal)}</strong></div>
+    `;
+  };
+
+  dialogEl.addEventListener('input', updateManualPreview);
+  dialogEl.addEventListener('change', updateManualPreview);
+
   dialogEl.addEventListener('submit', async ev => {
     ev.preventDefault();
     const tableCode = dialogEl.querySelector('#manual-pay-table')?.value;
+    const entry = eligible.find(x => x.id === tableCode);
     const method = dialogEl.querySelector('#manual-pay-method')?.value || 'cash';
-    const discount = Math.max(0, Number(dialogEl.querySelector('#manual-pay-discount')?.value || 0));
+    const rawDiscount = Number(dialogEl.querySelector('#manual-pay-discount')?.value || 0);
+    if (!Number.isFinite(rawDiscount) || rawDiscount < 0 || (entry && rawDiscount > entry.subtotal)) {
+      toast(`Số tiền giảm giá không hợp lệ (tối đa ${money(entry?.subtotal || 0)})`, 'error');
+      return;
+    }
+    const discount = Math.round(rawDiscount);
     const confirmNow = Boolean(dialogEl.querySelector('#manual-pay-confirm-now')?.checked);
     const btn = dialogEl.querySelector('#btn-submit-manual-pay');
 
@@ -430,6 +509,7 @@ function openManualCheckoutDialog() {
 
   document.body.append(dialogEl);
   openDialogSafe(dialogEl);
+  updateManualPreview();
 }
 
 function openZReportDialog() {
@@ -438,9 +518,24 @@ function openZReportDialog() {
 
   const payments = getStore('payments', appData.payments || []);
   const tables = getStore('tables', appData.tables || []);
+  const shifts = getShiftHistory();
   const summary = computeShiftSummary(payments);
   const occupiedCount = tables.filter(t => t.status === 'occupied').length;
   const staffName = getAuthSession()?.staff?.name || 'Thu ngân';
+
+  const recentShiftsHtml = shifts.length
+    ? `<details style="margin-top:8px;">
+         <summary style="cursor:pointer;font-size:.8rem;font-weight:700;">Lịch sử chốt ca gần đây (${shifts.length})</summary>
+         <ul style="list-style:none;padding:6px 0 0;margin:0;display:grid;gap:6px;font-size:.78rem;">
+           ${shifts.slice(0, 5).map(sh => `
+             <li style="display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;">
+               <span><strong>${paymentTime(sh.closedAt)}</strong> · ${escapeHtml(sh.closedBy || 'Thu ngân')} (${sh.paidCount} HĐ)</span>
+               <strong>${money(sh.grandPaid)}${sh.variance ? ` (${sh.variance > 0 ? '+' : '−'}${money(Math.abs(sh.variance))})` : ' ✓'}</strong>
+             </li>
+           `).join('')}
+         </ul>
+       </details>`
+    : '';
 
   const dialogEl = document.createElement('dialog');
   dialogEl.id = 'z-report-dialog';
@@ -450,7 +545,7 @@ function openZReportDialog() {
   dialogEl.innerHTML = `
     <div class="dialog-head">
       <div>
-        <p class="kicker">Đối soát cuối ca</p>
+        <p class="kicker">Đối soát cuối ca${summary.cutoffIso ? ` · Từ ${paymentTime(summary.cutoffIso)}` : ''}</p>
         <h2 id="z-report-title">Biên bản Chốt ca (Z-Report)</h2>
       </div>
       <button type="button" class="icon-button" data-close="z-report-dialog" aria-label="Đóng">×</button>
@@ -458,7 +553,7 @@ function openZReportDialog() {
     <div class="dialog-body">
       <p class="fine-print" style="text-align:left;margin:0;">Nhân sự chốt ca: <strong>${escapeHtml(staffName)}</strong> · Thời điểm: ${new Date().toLocaleString('vi-VN')}</p>
       <div class="z-report-grid">
-        <div><span>Hóa đơn đã thu</span><strong>${summary.paidCount}</strong></div>
+        <div><span>Hóa đơn đã thu trong ca</span><strong>${summary.paidCount}</strong></div>
         <div><span>Bàn đang dùng / Chờ thu</span><strong>${occupiedCount} bàn · ${summary.pendingCount} chờ</strong></div>
         <div><span>💵 Tiền mặt theo sổ</span><strong>${money(summary.cashTotal)}</strong></div>
         <div><span>🏦 Chuyển khoản</span><strong>${money(summary.transferTotal)}</strong></div>
@@ -471,15 +566,22 @@ function openZReportDialog() {
         </label>
         <p id="z-variance-note" class="cashier-change-box ok" aria-live="polite">Khớp quỹ tiền mặt ✓ (Chênh lệch 0 ₫)</p>
       </div>
+      ${recentShiftsHtml}
       <div class="dialog-actions">
-        <button type="button" class="button quiet" id="btn-export-zreport">⬇ Xuất Z-Report CSV</button>
-        <button type="button" class="button primary" data-close="z-report-dialog">Hoàn tất xem</button>
+        <button type="button" class="button quiet" id="btn-export-zreport">⬇ Xuất CSV</button>
+        <button type="button" class="button quiet" data-print-zreport>🖨️ In biên bản</button>
+        <button type="button" class="button primary" id="btn-close-shift">✓ Chốt &amp; Lưu ca</button>
       </div>
     </div>
   `;
 
+  const readCountedCash = () => {
+    const raw = Number(dialogEl.querySelector('#z-drawer-cash')?.value || 0);
+    return Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
+  };
+
   const updateVariance = () => {
-    const counted = Number(dialogEl.querySelector('#z-drawer-cash')?.value || 0);
+    const counted = readCountedCash();
     const diff = counted - summary.cashTotal;
     const note = dialogEl.querySelector('#z-variance-note');
     if (!note) return;
@@ -496,9 +598,9 @@ function openZReportDialog() {
   };
 
   dialogEl.addEventListener('input', updateVariance);
-  dialogEl.addEventListener('click', ev => {
+  dialogEl.addEventListener('click', async ev => {
     if (ev.target.closest('#btn-export-zreport')) {
-      const counted = Number(dialogEl.querySelector('#z-drawer-cash')?.value || 0);
+      const counted = readCountedCash();
       const diff = counted - summary.cashTotal;
       if (typeof downloadCsvFile === 'function') {
         downloadCsvFile(
@@ -507,6 +609,7 @@ function openZReportDialog() {
           [
             ['Nhân sự chốt ca', staffName],
             ['Thời điểm chốt', new Date().toLocaleString('vi-VN')],
+            ['Mốc bắt đầu ca', summary.cutoffIso ? paymentTime(summary.cutoffIso) : 'Đầu ngày'],
             ['Số hóa đơn đã thu', summary.paidCount],
             ['Tiền mặt theo sổ (VND)', summary.cashTotal],
             ['Tiền mặt thực đếm (VND)', counted],
@@ -520,6 +623,43 @@ function openZReportDialog() {
         );
         toast('Đã xuất biên bản Z-Report CSV');
       }
+      return;
+    }
+
+    if (ev.target.closest('#btn-close-shift')) {
+      const counted = readCountedCash();
+      const diff = counted - summary.cashTotal;
+      const warnOpen = (occupiedCount > 0 || summary.pendingCount > 0)
+        ? ` Hiện vẫn còn ${occupiedCount} bàn đang dùng và ${summary.pendingCount} phiếu chờ thu sẽ được chuyển tiếp sang ca sau.`
+        : '';
+      const ok = typeof confirmAction === 'function'
+        ? await confirmAction({
+            title: 'Xác nhận Chốt & Bàn giao ca',
+            message: `Lưu biên bản ca hiện tại (${summary.paidCount} hóa đơn · Thực thu ${money(summary.grandPaid)} · Chênh lệch két ${diff >= 0 ? '+' : '−'}${money(Math.abs(diff))}) và đặt mốc tính tiền về 0 ₫ cho ca tiếp theo?${warnOpen}`,
+            confirmLabel: '✓ Chốt & Lưu ca',
+            tone: diff < 0 ? 'danger' : 'primary'
+          })
+        : true;
+      if (!ok) return;
+
+      const shiftRecord = {
+        id: typeof uid === 'function' ? uid('SH') : `SH-${Date.now()}`,
+        closedAt: new Date().toISOString(),
+        closedBy: staffName,
+        paidCount: summary.paidCount,
+        cashTotal: summary.cashTotal,
+        countedCash: counted,
+        variance: diff,
+        transferTotal: summary.transferTotal,
+        cardTotal: summary.cardTotal,
+        discountTotal: summary.discountTotal,
+        grandPaid: summary.grandPaid
+      };
+      const nextShifts = [shiftRecord, ...getShiftHistory()].slice(0, 50);
+      setStore('shifts', nextShifts);
+      closeDialogSafe(dialogEl);
+      managerPaymentsPage();
+      toast(`Đã chốt & lưu biên bản ca (${money(summary.grandPaid)}). Ca mới bắt đầu từ 0 ₫!`);
     }
   });
 
@@ -563,12 +703,13 @@ document.addEventListener('click', async e => {
   }
 
   if (b.id === 'btn-export-payments-csv') {
-    const payments = getStore('payments', appData.payments || []);
+    const allPayments = getStore('payments', appData.payments || []);
+    const filtered = getFilteredPayments(allPayments);
     if (typeof downloadCsvFile === 'function') {
       downloadCsvFile(
         `menumind-thanh-toan-${new Date().toISOString().slice(0, 10)}.csv`,
         ['Mã hóa đơn', 'Bàn', 'Phương thức', 'Tạm tính', 'Giảm giá', 'Tổng thu (VND)', 'Trạng thái', 'Tạo lúc', 'Thu lúc', 'Thu ngân'],
-        payments.map(p => [
+        filtered.map(p => [
           p.reference || p.id,
           p.table_code,
           paymentMethodLabel(p.method),
@@ -581,7 +722,7 @@ document.addEventListener('click', async e => {
           p.confirmed_by || ''
         ])
       );
-      toast(`Đã xuất ${payments.length} giao dịch thanh toán ra CSV`);
+      toast(`Đã xuất ${filtered.length}/${allPayments.length} giao dịch thanh toán ra CSV`);
     }
     return;
   }

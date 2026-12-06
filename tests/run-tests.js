@@ -52,7 +52,8 @@ function makeMockElement(tagName = 'div') {
     dataset: {},
     style: {},
     parentNode: null,
-    focus() {},
+    _focusedCount: 0,
+    focus() { this._focusedCount += 1; },
     select() {},
     click() {},
     closest() { return null; },
@@ -136,6 +137,7 @@ function createRuntimeSandbox(page = 'menu', extraScripts = []) {
   const bodyEl = makeMockElement('body');
   bodyEl.dataset = { root: '..', page, title: 'MenuMind Test' };
   const docEl = makeMockElement('html');
+  const docListeners = {};
 
   const document = {
     readyState: 'complete',
@@ -148,10 +150,33 @@ function createRuntimeSandbox(page = 'menu', extraScripts = []) {
         const targetId = sel.slice(1);
         return bodyEl._children.find(c => c.id === targetId) || null;
       }
+      if (sel === 'dialog[open]') {
+        return bodyEl._children.find(c => c.tagName === 'DIALOG' && c.open) || null;
+      }
+      if (sel === '[data-dirty="true"]') {
+        return bodyEl._children.find(c => c.dataset?.dirty === 'true') || null;
+      }
       return null;
     },
-    querySelectorAll() { return []; },
-    addEventListener() {}
+    querySelectorAll(sel) {
+      if (sel === 'dialog[open]') {
+        return bodyEl._children.filter(c => c.tagName === 'DIALOG' && c.open);
+      }
+      if (sel === '[data-live-avg-wait]') {
+        return bodyEl._children.filter(c => c.dataset?.liveAvgWait !== undefined);
+      }
+      if (sel === '[data-live-wait-order]') {
+        return bodyEl._children.filter(c => c.dataset?.liveWaitOrder !== undefined);
+      }
+      return [];
+    },
+    addEventListener(type, fn) {
+      docListeners[type] = docListeners[type] || [];
+      docListeners[type].push(fn);
+    },
+    dispatchEvent(evt) {
+      (docListeners[evt.type] || []).forEach(fn => fn(evt));
+    }
   };
 
   const sandbox = {
@@ -823,6 +848,295 @@ async function runAllTests() {
       const html = fs.readFileSync(path.join(REPO_ROOT, 'pages', dinerPage), 'utf8');
       assert.ok(!/<a class="role-pill" href="login\.html"/.test(html), `${dinerPage} không được đặt role-pill tĩnh trỏ về login.html`);
     }
+  });
+
+  await test('21. [Gen 4] Ngăn xếp hộp thoại LIFO (Escape), khôi phục focus & xóa xung đột data-open trên Bàn ăn / Tài khoản', async () => {
+    const sb = createRuntimeSandbox('manager-tables');
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    const res = vm.runInContext(`(() => {
+      const t1 = document.createElement('button');
+      const t2 = document.createElement('button');
+      const d1 = document.createElement('dialog');
+      const d2 = document.createElement('dialog');
+      d1.id = 'dlg-parent';
+      d2.id = 'dlg-child';
+      d1.append(t2);
+      document.body.append(t1, d1, d2);
+
+      openDialogSafe(d1, { returnFocusTo: t1 });
+      openDialogSafe(d2, { returnFocusTo: t2 });
+      const bothOpen = Boolean(d1.open && d2.open);
+
+      document.dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {} });
+      const afterEsc1 = { d1Open: d1.open, d2Open: d2.open, t2Focused: t2._focusedCount, t1Focused: t1._focusedCount };
+
+      document.dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {} });
+      const afterEsc2 = { d1Open: d1.open, d2Open: d2.open, t1Focused: t1._focusedCount };
+
+      return { bothOpen, afterEsc1, afterEsc2 };
+    })()`, sb);
+
+    assert.strictEqual(res.bothOpen, true, 'Cả 2 hộp thoại lồng nhau phải mở hợp lệ');
+    assert.strictEqual(res.afterEsc1.d2Open, false, 'Escape đầu tiên phải đóng hộp thoại trên cùng (LIFO)');
+    assert.strictEqual(res.afterEsc1.d1Open, true, 'Escape đầu tiên KHÔNG được đóng hộp thoại bên dưới');
+    assert.ok(res.afterEsc1.t2Focused >= 1, 'Đóng hộp thoại trên cùng phải trả focus về trigger của nó');
+    assert.strictEqual(res.afterEsc2.d1Open, false, 'Escape thứ hai phải đóng hộp thoại còn lại');
+    assert.ok(res.afterEsc2.t1Focused >= 1, 'Đóng hộp thoại gốc phải trả focus về trigger ban đầu');
+
+    const tableHtml = fs.readFileSync(path.join(REPO_ROOT, 'pages/manager-table-management.html'), 'utf8');
+    const userHtml = fs.readFileSync(path.join(REPO_ROOT, 'pages/admin-user-management.html'), 'utf8');
+    assert.ok(!/id="btn-open-add-table"[^>]*data-open=/.test(tableHtml), '#btn-open-add-table không được mang data-open gây mở đúp');
+    assert.ok(!/id="btn-open-add-user"[^>]*data-open=/.test(userHtml), '#btn-open-add-user không được mang data-open gây mở đúp');
+  });
+
+  await test('22. [Gen 4] Biên lai đã chốt bất biến khi đổi VAT/phí PV, confirmPaymentRemote xóa giảm giá về 0 & đối soát chốt ca computeShiftSummary', async () => {
+    const sb = createRuntimeSandbox('manager-payments', ['js/manager-payment-requests.js']);
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    sb.sessionStorage.setItem('menumind:session', JSON.stringify({
+      staff: { id: 'u-mgr', name: 'Trần Quản Lý', email: 'manager@menumind.vn', role: 'manager', status: 'active' }
+    }));
+
+    // Tạo phiếu pending có giảm giá 20.000₫ ở mức 5% phí PV / 0% VAT, rồi thu ngân xác nhận với discount: 0
+    await vm.runInContext(`(async () => {
+      const p = await createManualTablePayment('B04', 'cash', { discount: 20000, confirmNow: false });
+      await confirmPaymentRemote(p.id, { discount: 0, method: 'cash', cashTendered: 500000 });
+      globalThis.__paidId = p.id;
+    })()`, sb);
+
+    const paid = vm.runInContext(`getStore('payments', []).find(x => x.id === __paidId)`, sb);
+    assert.strictEqual(paid.status, 'paid');
+    assert.strictEqual(paid.discount, 0, 'Xác nhận thanh toán với discount: 0 phải ghi đè xóa sạch giảm giá cũ');
+    assert.strictEqual(paid.service_fee_rate, 5, 'Biên lai phải chốt cứng service_fee_rate tại thời điểm thu');
+    assert.strictEqual(paid.vat_rate, 0, 'Biên lai phải chốt cứng vat_rate tại thời điểm thu');
+    assert.strictEqual(paid.amount, paid.subtotal + paid.service_fee + paid.vat_amount, 'amount phải khớp tuyệt đối tổng các thành phần snapshot');
+    const expectedBeforeRateChange = paid.amount;
+
+    // Đổi biểu phí giữa ca sang 10% phí PV + 10% VAT -> biên lai ĐÃ CHỐT và hộp thoại in biên lai không được thay đổi số tiền
+    const receiptHtmlAfterChange = vm.runInContext(`(() => {
+      setStore('settings', { ...getStore('settings', {}), serviceFeeRate: 10, vatRate: 10 });
+      showReceiptDialog('B04', __paidId);
+      return document.querySelector('#receipt-dialog')?.innerHTML || '';
+    })()`, sb);
+    const storedPaid = vm.runInContext(`getStore('payments', []).find(x => x.id === __paidId)`, sb);
+    assert.strictEqual(storedPaid.amount, expectedBeforeRateChange, 'Đổi VAT giữa ca không được làm biến đổi số tiền biên lai đã chốt');
+    assert.strictEqual(storedPaid.service_fee_rate, 5, 'Biên lai đã chốt phải giữ nguyên tỷ lệ phí PV cũ');
+    assert.strictEqual(storedPaid.vat_rate, 0, 'Biên lai đã chốt phải giữ nguyên tỷ lệ VAT cũ');
+    assert.ok(receiptHtmlAfterChange.includes('Phí phục vụ (5%)') && !receiptHtmlAfterChange.includes('Phí phục vụ (10%)'), 'Hộp thoại biên lai đã chốt phải hiển thị đúng biểu phí đã snapshot (5%) thay vì tỷ lệ mới (10%)');
+
+    // Kiểm tra computeShiftSummary lọc đúng theo mốc chốt ca gần nhất
+    const shiftSummary = vm.runInContext(`
+      computeShiftSummary([
+        { id: 'p-old', status: 'paid', method: 'cash', amount: 100000, paid_at: '2026-10-26T08:00:00.000Z' },
+        { id: 'p-new1', status: 'paid', method: 'cash', amount: 150000, discount: 10000, paid_at: '2026-10-26T15:00:00.000Z' },
+        { id: 'p-new2', status: 'paid', method: 'bank_transfer', amount: 250000, paid_at: '2026-10-26T16:30:00.000Z' },
+        { id: 'p-pend', status: 'pending', method: 'cash', amount: 90000, requested_at: '2026-10-26T16:40:00.000Z' }
+      ], '2026-10-26T14:00:00.000Z')
+    `, sb);
+    assert.strictEqual(shiftSummary.paidCount, 2, 'Chốt ca chỉ được tính 2 hóa đơn phát sinh sau mốc cutoff');
+    assert.strictEqual(shiftSummary.cashTotal, 150000);
+    assert.strictEqual(shiftSummary.transferTotal, 250000);
+    assert.strictEqual(shiftSummary.grandPaid, 400000);
+    assert.strictEqual(shiftSummary.discountTotal, 10000);
+  });
+
+  await test('23. [Gen 4] Sao lưu schemaVersion 4 (serviceCalls/shifts), xóa giỏ/phiếu ma, chống __proto__ & khóa sửa đơn đã chốt + mở lại đơn cancelled', async () => {
+    const sb = createRuntimeSandbox('kitchen-order-detail', ['js/kitchen-order-detail.js']);
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    // Tạo service call + shift record rồi export backup v4
+    const exported = vm.runInContext(`(() => {
+      sendServiceCall('A01', 'Thêm đá', '');
+      setStore('shifts', [{ id: 'sh-1', closedAt: new Date().toISOString(), totalRevenue: 300000 }]);
+      return exportRestaurantBackup();
+    })()`, sb);
+
+    assert.strictEqual(exported.schemaVersion, 4, 'Bản sao lưu Gen 4 phải có schemaVersion === 4');
+    assert.ok(Array.isArray(exported.data.serviceCalls) && exported.data.serviceCalls.length >= 1, 'Backup v4 phải bao gồm serviceCalls');
+    assert.ok(Array.isArray(exported.data.shifts) && exported.data.shifts.length === 1, 'Backup v4 phải bao gồm shifts');
+
+    // Kiểm tra các payload độc hại / sai cấu trúc đều bị từ chối
+    const badPayloads = [
+      JSON.stringify({ ...exported, data: { ...exported.data, orders: [null] } }),
+      JSON.stringify({ ...exported, data: { ...exported.data, tables: [{ code: 'A01' }] } }),
+      '{"app":"MenuMind","schemaVersion":4,"data":{"__proto__":{"polluted":true},"menuItems":[],"tables":[],"orders":[],"payments":[],"feedback":[],"staff":[{"id":"u1","role":"admin","status":"active","email":"a@b.c"}],"settings":{}}}',
+      JSON.stringify({ ...exported, data: { ...exported.data, staff: [{ id: 'u-bad', name: 'Admin', role: 'admin', status: 'active', email: 'not-an-email' }] } })
+    ];
+    for (const raw of badPayloads) {
+      let rejected = false;
+      try {
+        vm.runInContext(`validateBackupPayload(${JSON.stringify(raw)})`, sb);
+      } catch {
+        rejected = true;
+      }
+      assert.strictEqual(rejected, true, `Payload sao lưu không hợp lệ phải bị từ chối: ${raw.slice(0, 60)}`);
+    }
+
+    // Tạo giỏ/phiếu ma rồi restore -> phải dọn sạch khóa ma
+    sb.localStorage.setItem('menumind:carts', JSON.stringify({ A01: [{ menuId: 'm01', qty: 3 }] }));
+    sb.localStorage.setItem('menumind:payment', JSON.stringify({ id: 'ghost-pay' }));
+    sb.localStorage.setItem('menumind:cart:A01', JSON.stringify([{ menuId: 'm01', qty: 2 }]));
+    vm.runInContext(`importRestaurantBackup(${JSON.stringify(exported)})`, sb);
+    assert.strictEqual(sb.localStorage.getItem('menumind:carts'), null, 'Khôi phục backup phải xóa sạch giỏ hàng ma menumind:carts');
+    assert.strictEqual(sb.localStorage.getItem('menumind:payment'), null, 'Khôi phục backup phải xóa sạch phiếu cũ menumind:payment');
+    assert.strictEqual(sb.localStorage.getItem('menumind:cart:A01'), null, 'Khôi phục backup phải xóa sạch menumind:cart:* cũ');
+
+    // Void toàn bộ món -> tự hủy cancelled -> khôi phục món -> phải mở lại cooking & tính lại total > 0
+    const voidFlow = vm.runInContext(`(() => {
+      api.createOrder({
+        id: 'MM-G4-VOID',
+        table: 'A05',
+        status: 'cooking',
+        items: [{ menuId: 'm01', name: 'Cá hồi áp chảo', qty: 1, unitPrice: 185000, done: false }]
+      });
+      const v1 = voidOrRestoreOrderItem('MM-G4-VOID', 0);
+      const statusAfterVoidAll = v1.order.status;
+      const totalAfterVoidAll = v1.order.total;
+
+      const v2 = voidOrRestoreOrderItem('MM-G4-VOID', 0);
+      const statusAfterRestore = v2.order.status;
+      const totalAfterRestore = v2.order.total;
+
+      // Chốt thanh toán đơn này -> phải khóa hoàn toàn việc hủy/khôi phục món
+      const payments = getStore('payments', []);
+      payments.unshift({ id: 'pay-settled-g4', table_code: 'A05', status: 'paid', amount: totalAfterRestore, orderIds: ['MM-G4-VOID'] });
+      setStore('payments', payments);
+      const locked = isOrderSettledOrPaid(getStore('orders', []).find(x => x.id === 'MM-G4-VOID'));
+      const blockedRes = voidOrRestoreOrderItem('MM-G4-VOID', 0);
+      return { statusAfterVoidAll, totalAfterVoidAll, statusAfterRestore, totalAfterRestore, locked, blockedRes };
+    })()`, sb);
+
+    assert.strictEqual(voidFlow.statusAfterVoidAll, 'cancelled', 'Hủy hết món phải tự chuyển đơn sang cancelled');
+    assert.strictEqual(voidFlow.totalAfterVoidAll, 0);
+    assert.strictEqual(voidFlow.statusAfterRestore, 'cooking', 'Khôi phục món trên đơn cancelled phải mở lại sang cooking');
+    assert.ok(voidFlow.totalAfterRestore > 0, 'Khôi phục món phải tính lại tổng tiền > 0');
+    assert.strictEqual(voidFlow.locked, true, 'isOrderSettledOrPaid phải nhận diện đơn đã chốt thanh toán');
+    assert.strictEqual(voidFlow.blockedRes?.blocked, true, 'Không được phép hủy/khôi phục món trên đơn đã thanh toán');
+  });
+
+  await test('24. [Gen 4] <details> không chặn auto-refresh, cập nhật [data-live-avg-wait], CSV giữ số âm, Command Palette theo vai trò & singleton AudioContext', async () => {
+    const sb = createRuntimeSandbox('kitchen-board');
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    const check = vm.runInContext(`(() => {
+      // 1. <details open> không chặn auto-refresh, còn <input> focus thì chặn
+      const det = document.createElement('details');
+      det.open = true;
+      document.body.append(det);
+      const blockedByDetails = isUserInteractingWithForm();
+
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      document.body.append(inp);
+      document.activeElement = inp;
+      const blockedByInput = isUserInteractingWithForm();
+      document.activeElement = document.body;
+
+      // 2. patchLiveWaitNodes cập nhật [data-live-avg-wait]
+      const avgNode = document.createElement('strong');
+      avgNode.dataset.liveAvgWait = '1';
+      avgNode.textContent = '--';
+      document.body.append(avgNode);
+      const patched = patchLiveWaitNodes();
+      const avgText = avgNode.textContent;
+
+      // 3. formatCsvCell giữ nguyên số âm hợp lệ & chặn công thức nguy hiểm
+      const csvNegNum = formatCsvCell(-50000);
+      const csvNegStr = formatCsvCell('-12500');
+      const csvNegFormula = formatCsvCell('-cmd|calc');
+
+      // 4. Command Palette: bếp không thấy Bàn ăn/Cài đặt, và filter-before-slice tìm được bàn/món cuối danh sách
+      sessionStorage.setItem('menumind:session', JSON.stringify({
+        staff: { id: 'u-k', name: 'Bếp trưởng', email: 'kitchen@menumind.vn', role: 'kitchen', status: 'active' }
+      }));
+      const kitchenAll = getCommandPaletteItems('');
+      const kitchenHasTables = kitchenAll.some(i => i.id === 'nav-tables' || i.id === 'nav-settings');
+      const lateDish = getStore('menuItems', []).slice(-1)[0];
+      const foundLateDish = lateDish ? getCommandPaletteItems(lateDish.name).some(i => i.id === 'dish-' + lateDish.id) : true;
+
+      // 5. Singleton AudioContext
+      let audioCtxCtorCount = 0;
+      window.AudioContext = function MockAudioContext() {
+        audioCtxCtorCount += 1;
+        this.state = 'running';
+        this.currentTime = 0;
+        this.destination = {};
+        this.createOscillator = () => ({ type: '', frequency: { value: 0 }, connect() {}, start() {}, stop() {} });
+        this.createGain = () => ({ gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} });
+      };
+      toggleSoundMuted(false);
+      playNotificationChime('order');
+      playNotificationChime('alert');
+      playNotificationChime('order');
+
+      return { blockedByDetails, blockedByInput, patched, avgText, csvNegNum, csvNegStr, csvNegFormula, kitchenHasTables, foundLateDish, audioCtxCtorCount };
+    })()`, sb);
+
+    assert.strictEqual(check.blockedByDetails, false, 'Thẻ <details open> không được chặn vòng lặp auto-refresh');
+    assert.strictEqual(check.blockedByInput, true, 'Đang focus trong <input> phải tạm hoãn auto-refresh');
+    assert.strictEqual(check.patched, true);
+    assert.ok(/^\d+ phút$/.test(check.avgText), `patchLiveWaitNodes phải ghi phút hợp lệ, nhận: ${check.avgText}`);
+    assert.strictEqual(check.csvNegNum, '-50000', 'formatCsvCell phải giữ nguyên số âm thực');
+    assert.strictEqual(check.csvNegStr, '-12500', 'formatCsvCell phải giữ nguyên chuỗi số âm thực');
+    assert.strictEqual(check.csvNegFormula, "'-cmd|calc", 'formatCsvCell vẫn phải vô hiệu hóa chuỗi công thức bắt đầu bằng -');
+    assert.strictEqual(check.kitchenHasTables, false, 'Vai trò Bếp không được thấy Bàn ăn hoặc Cài đặt trong Command Palette');
+    assert.strictEqual(check.foundLateDish, true, 'Command Palette phải lọc toàn bộ danh sách trước khi cắt slice');
+    assert.strictEqual(check.audioCtxCtorCount, 1, 'AudioContext phải được tái sử dụng theo mẫu singleton (1 lần khởi tạo)');
+  });
+
+  await test('25. [Gen 4] Kiểm toán đồng bộ A11y, CSS & 17 trang HTML (SVG favicon, không button trong label, không tablist giả, Z-report print & 21 JS / 17 HTML)', () => {
+    const jsFiles = fs.readdirSync(path.join(REPO_ROOT, 'js')).filter(f => f.endsWith('.js'));
+    assert.strictEqual(jsFiles.length, 21, 'Phải giữ chính xác 21 tệp JS trong thư mục js/');
+
+    const pageHtmls = fs.readdirSync(path.join(REPO_ROOT, 'pages')).filter(f => f.endsWith('.html'));
+    const allHtmlPaths = [path.join(REPO_ROOT, 'index.html'), ...pageHtmls.map(f => path.join(REPO_ROOT, 'pages', f))];
+    assert.strictEqual(allHtmlPaths.length, 17, 'Phải giữ chính xác 17 trang HTML');
+
+    for (const fullPath of allHtmlPaths) {
+      const html = fs.readFileSync(fullPath, 'utf8');
+      assert.ok(/<link[^>]+rel="icon"[^>]+data:image\/svg\+xml/.test(html), `Thiếu inline SVG favicon trong ${path.basename(fullPath)}`);
+      assert.ok(!html.includes('\uFFFD'), `Phát hiện ký tự lỗi UTF-8 trong ${path.basename(fullPath)}`);
+    }
+
+    const fbHtml = fs.readFileSync(path.join(REPO_ROOT, 'pages/manager-feedback-center.html'), 'utf8');
+    assert.ok(!fbHtml.includes('role="tablist"'), 'manager-feedback-center.html không được dùng role="tablist" khi không có tabpanel');
+    assert.ok(fbHtml.includes('aria-pressed="true"'), 'manager-feedback-center.html phải dùng aria-pressed cho nhóm nút lọc');
+
+    // Quick-note chips không nằm bên trong thẻ <label> (kiểm tra đúng cả HTML tĩnh lẫn template JS động)
+    for (const [file, id] of [
+      ['pages/diner-dish-detail.html', 'dish-quick-notes'],
+      ['js/diner-table-order.js', 'order-quick-notes'],
+      ['js/kitchen-order-detail.js', 'kitchen-quick-notes']
+    ]) {
+      const src = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
+      assert.ok(src.includes(`id="${id}"`), `${file} phải chứa nhóm nút ghi chú #${id}`);
+      assert.ok(!new RegExp(`<label[^>]*>[\\s\\S]*?id="${id}"[\\s\\S]*?<\\/label>`).test(src), `${file}: #${id} không được lồng nút bấm trong thẻ <label>`);
+    }
+
+    const commonCss = fs.readFileSync(path.join(REPO_ROOT, 'css/common.css'), 'utf8');
+    for (const token of ['.service-calls-banner', '.bulk-action-buttons', '.network-status-banner', 'body.print-zreport #z-report-dialog', '@starting-style', '.card-qty-stepper .qty-step-btn']) {
+      assert.ok(commonCss.includes(token), `css/common.css thiếu luật Gen 4: ${token}`);
+    }
+
+    const statusCss = fs.readFileSync(path.join(REPO_ROOT, 'css/diner-order-status.css'), 'utf8');
+    assert.ok(statusCss.includes('.vietqr-preview-box') && statusCss.includes('.service-bell-panel'), 'css/diner-order-status.css phải có kiểu VietQR & Service Bell');
+    assert.ok(/\.payment-methods\s+label\s*\{[^}]*position:\s*relative/.test(statusCss), '.payment-methods label phải đặt position: relative để chặn tràn ngang 360px');
+    assert.ok(/\.mini-order-progress>span small\s*\{[^}]*color:\s*inherit/.test(statusCss), '.mini-order-progress>span small phải kế thừa màu chữ (color: inherit) để đạt WCAG AA');
+
+    const html404 = fs.readFileSync(path.join(REPO_ROOT, 'pages/404.html'), 'utf8');
+    assert.ok(html404.includes('Thực đơn QR') && !html404.includes('>Menu QR<'), 'pages/404.html phải dùng tiếng Việt nhất quán "Thực đơn QR"');
+    assert.ok(html404.includes('diner-cart.js'), 'pages/404.html phải nạp diner-cart.js để huy hiệu giỏ hàng khớp số món thực');
+
+    const salesJs = fs.readFileSync(path.join(REPO_ROOT, 'js/admin-sales-insights.js'), 'utf8');
+    assert.ok(/let currentPeriod = 'today';/.test(salesJs), 'admin-sales-insights.js phải mặc định mở giai đoạn today (100% dữ liệu thực)');
+    assert.ok(!salesJs.includes("'=== PHẦN"), 'CSV báo cáo bán hàng không được bắt đầu dòng tiêu đề bằng ký tự ===');
+
+    // Kiểm tra ưu tiên nút [data-shortcut-save] trên Ctrl+S & sync tỷ lệ phí trong recalculatePendingPayment
+    const commonJs = fs.readFileSync(path.join(REPO_ROOT, 'js/common.js'), 'utf8');
+    assert.ok(commonJs.includes("document.querySelector('[data-shortcut-save]') ||"), 'Ctrl+S phải ưu tiên [data-shortcut-save] trước [data-update-order]');
+    const dbJs = fs.readFileSync(path.join(REPO_ROOT, 'js/database.js'), 'utf8');
+    assert.ok(dbJs.includes('pending.service_fee_rate = totals.serviceFeeRate;') && dbJs.includes('pending.vat_rate = totals.vatRate;'), 'recalculatePendingPayment phải đồng bộ cả service_fee_rate và vat_rate');
   });
 
   if (!process.exitCode) {

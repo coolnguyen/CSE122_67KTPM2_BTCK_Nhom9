@@ -355,6 +355,10 @@ tr.is-selected {
     letter-spacing: 0.5px;
   }
 
+  .responsive-table .col-select {
+    width: auto;
+  }
+
   .responsive-table td:first-child {
     display: flex;
     justify-content: space-between;

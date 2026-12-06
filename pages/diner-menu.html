@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Thực đơn tại bàn thông minh MenuMind.">
     <title>Thực đơn · MenuMind</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23176b5b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-size='18' font-weight='800' fill='%23fff'%3EM%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="../css/common.css">
     <link rel="stylesheet" href="../css/header.css">
     <link rel="stylesheet" href="../css/diner-menu.css">
@@ -43,7 +44,7 @@
             </div>
             <div class="head-actions">
                 <a class="button quiet mobile-ai-jump" href="#taste-panel">✦ Gợi ý hợp gu</a>
-                <a class="button quiet" href="diner-table-order.html">Giỏ món <span id="cart-count" class="count">0</span></a>
+                <button type="button" class="button quiet" id="btn-menu-service-bell" data-action="quick-service-bell" hidden>🛎️ Gọi phục vụ</button>
             </div>
         </header>
 
@@ -53,7 +54,7 @@
             <label class="search-field">
                 <span class="sr-only">Tìm món</span>
                 <span aria-hidden="true">⌕</span>
-                <input id="menu-search" data-primary-search="1" type="search" placeholder="Tìm món, nguyên liệu... (nhấn /)" autocomplete="off">
+                <input id="menu-search" data-primary-search="1" type="search" placeholder="Tìm món ăn, nguyên liệu..." autocomplete="off">
             </label>
             <div class="chip-group" id="category-filter" role="group" aria-label="Lọc theo danh mục">
                 <button type="button" class="chip active" data-category="Tất cả" aria-pressed="true">Tất cả</button>
@@ -75,8 +76,9 @@
             <button type="button" class="chip" data-diet-toggle="noSpicy" aria-pressed="false">❄️ Không cay</button>
             <button type="button" class="chip" data-diet-toggle="fastOnly" aria-pressed="false">⚡ Nhanh ≤10 phút</button>
             <button type="button" class="chip" data-diet-toggle="budgetOnly" aria-pressed="false">💰 Dưới 100k</button>
+            <button type="button" class="chip" id="btn-quick-saved-taste" data-action="quick-saved-taste" hidden>✦ Gợi ý theo gu đã lưu</button>
             <button type="button" class="link-button" id="btn-clear-diet-filters" data-action="clear-filter" hidden>✕ Xóa lọc</button>
-            <span id="active-allergen-pill" class="allergen-warning-pill" hidden></span>
+            <button type="button" id="active-allergen-pill" class="allergen-warning-pill" data-action="focus-allergen-input" hidden style="border:0;cursor:pointer;"></button>
         </div>
 
         <div class="menu-layout">

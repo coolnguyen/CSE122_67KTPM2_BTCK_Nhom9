@@ -39,7 +39,29 @@ function syncQuickNoteChipStates(container, value) {
   });
 }
 
-function renderComplementaryPairings(currentDish, menuItems) {
+function getSavedDinerAvoid() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('menumind:dinerProfile') || '{}');
+    return String(saved?.avoid || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function findMatchedDishAllergens(dish, avoidStr) {
+  if (!dish || !avoidStr) return [];
+  const hay = `${dish.name || ''} ${dish.description || ''} ${(dish.tags || []).join(' ')}`;
+  return avoidStr
+    .split(',')
+    .map(t => t.trim())
+    .filter(Boolean)
+    .filter(term => {
+      if (typeof normalizeViText === 'function' && normalizeViText(term) === 'cay' && Number(dish.spicy || 0) > 0) return true;
+      return typeof matchesSearchText === 'function' ? matchesSearchText(hay, term) : hay.toLowerCase().includes(term.toLowerCase());
+    });
+}
+
+function renderComplementaryPairings(currentDish, menuItems, isCleaning = false) {
   const host = document.querySelector('#dish-pairings');
   if (!host) return;
   const targetCategories = currentDish.category === 'Đồ uống'
@@ -57,7 +79,10 @@ function renderComplementaryPairings(currentDish, menuItems) {
     host.hidden = true;
     return;
   }
-  const locked = !(typeof isBrowseOnlyMode === 'function' && isBrowseOnlyMode()) && paymentLocksOrdering();
+  const browseOnly = typeof isBrowseOnlyMode === 'function' && isBrowseOnlyMode();
+  const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
+  const locked = !browseOnly && (isCleaning || paymentLocksOrdering());
+  const avoidStr = getSavedDinerAvoid();
   host.hidden = false;
   host.innerHTML = `
     <div class="section-title compact" style="margin-top:32px;">
@@ -67,27 +92,35 @@ function renderComplementaryPairings(currentDish, menuItems) {
       </div>
     </div>
     <div class="pairings-grid">
-      ${picks.map(p => `
-        <article class="pairing-card surface">
-          <a href="diner-dish-detail.html?id=${encodeURIComponent(p.id)}" class="pairing-link">
-            <span class="pairing-emoji" aria-hidden="true">${escapeHtml(p.emoji || '🍽️')}</span>
-            <div>
-              <strong>${escapeHtml(p.name)}</strong>
-              <small>${escapeHtml(p.category)} · ~${p.time} phút</small>
+      ${picks.map(p => {
+        const pairHref = browseOnly
+          ? `diner-dish-detail.html?id=${encodeURIComponent(p.id)}`
+          : `diner-dish-detail.html?id=${encodeURIComponent(p.id)}&table=${encodeURIComponent(table)}`;
+        const matched = findMatchedDishAllergens(p, avoidStr);
+        return `
+          <article class="pairing-card surface">
+            <a href="${pairHref}" class="pairing-link">
+              <span class="pairing-emoji" aria-hidden="true">${escapeHtml(p.emoji || '🍽️')}</span>
+              <div>
+                <strong>${escapeHtml(p.name)}</strong>
+                <small>${escapeHtml(p.category)} · ~${p.time} phút</small>
+                ${matched.length ? `<span class="allergen-warning-pill" style="margin-top:4px;">⚠ Có ${escapeHtml(matched[0])}</span>` : ''}
+              </div>
+            </a>
+            <div class="pairing-foot">
+              <strong>${money(p.price)}</strong>
+              <button type="button" class="button small quiet" data-quick-pair-add="${escapeHtml(p.id)}" ${locked ? 'disabled' : ''}>+ Thêm</button>
             </div>
-          </a>
-          <div class="pairing-foot">
-            <strong>${money(p.price)}</strong>
-            <button type="button" class="button small quiet" data-quick-pair-add="${escapeHtml(p.id)}" ${locked ? 'disabled' : ''}>+ Thêm</button>
-          </div>
-        </article>
-      `).join('')}
+          </article>
+        `;
+      }).join('')}
     </div>
   `;
 }
 
 function dishDetailPage() {
   const menuItems = getStore('menuItems', appData.menuItems || []);
+  const tables = getStore('tables', appData.tables || []);
   const params = new URLSearchParams(location.search);
   const requestedId = params.get('id');
   const container = document.querySelector('#dish-detail-container');
@@ -132,6 +165,7 @@ function dishDetailPage() {
   const noteInput = document.querySelector('#dish-note');
   const quickNotesHost = document.querySelector('#dish-quick-notes');
   const allergenBanner = document.querySelector('#dish-allergen-warning');
+  const tableKicker = document.querySelector('#dish-table-kicker');
   const submitBtn = form?.querySelector('button[type="submit"]');
 
   const nut = estimateNutrition(i);
@@ -170,20 +204,8 @@ function dishDetailPage() {
 
   // Kiểm tra xung đột dị ứng từ hồ sơ đã lưu của thực khách
   if (allergenBanner) {
-    let avoidStr = '';
-    try {
-      const saved = JSON.parse(localStorage.getItem('menumind:dinerProfile') || '{}');
-      avoidStr = String(saved?.avoid || '').trim();
-    } catch {}
-    const hay = `${i.name || ''} ${i.description || ''} ${(i.tags || []).join(' ')}`;
-    const matched = avoidStr
-      .split(',')
-      .map(t => t.trim())
-      .filter(Boolean)
-      .filter(term => {
-        if (typeof normalizeViText === 'function' && normalizeViText(term) === 'cay' && Number(i.spicy || 0) > 0) return true;
-        return typeof matchesSearchText === 'function' ? matchesSearchText(hay, term) : hay.toLowerCase().includes(term.toLowerCase());
-      });
+    const avoidStr = getSavedDinerAvoid();
+    const matched = findMatchedDishAllergens(i, avoidStr);
     allergenBanner.innerHTML = matched.length
       ? `<div class="notice-banner warning" role="alert" style="margin-bottom:14px;"><div><strong>⚠ Lưu ý thành phần bạn muốn tránh</strong><p>Món này có thể chứa “${escapeHtml(matched.join(', '))}” theo hồ sơ khẩu vị bạn đã lưu.</p></div></div>`
       : '';
@@ -208,20 +230,33 @@ function dishDetailPage() {
   if (form) form.dataset.price = i.price;
 
   const browseOnly = typeof isBrowseOnlyMode === 'function' ? isBrowseOnlyMode() : false;
+  const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
+  const tableObj = tables.find(t => t.id === table);
+  const isCleaning = !browseOnly && tableObj?.status === 'cleaning';
+
+  if (tableKicker) {
+    tableKicker.innerHTML = browseOnly
+      ? `Tùy chỉnh món · Chế độ xem tham khảo`
+      : `Tùy chỉnh món · Bàn ${escapeHtml(table)}${isCleaning ? ' (Đang dọn dẹp)' : ''}`;
+  }
+
   if (submitBtn) {
     if (!i.available) {
       submitBtn.disabled = true;
       submitBtn.textContent = 'Món tạm hết hàng';
+    } else if (isCleaning) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = `Bàn ${table} đang dọn dẹp`;
     } else if (!browseOnly && paymentLocksOrdering()) {
       submitBtn.disabled = true;
       submitBtn.textContent = 'Phiên bàn đã khóa gọi món';
     } else {
       submitBtn.disabled = false;
-      submitBtn.textContent = browseOnly ? 'Chọn bàn & Thêm vào giỏ' : 'Thêm vào giỏ';
+      submitBtn.textContent = browseOnly ? 'Chọn bàn & Thêm vào giỏ' : `Thêm vào giỏ Bàn ${table}`;
     }
   }
 
-  renderComplementaryPairings(i, menuItems);
+  renderComplementaryPairings(i, menuItems, isCleaning);
   if (typeof updateCartCount === 'function') updateCartCount();
 }
 
@@ -235,6 +270,7 @@ function finalizeDishAdd(menuId, qty, note, form) {
   const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
   const noteInput = form?.querySelector('#dish-note');
   if (noteInput) noteInput.value = '';
+  syncQuickNoteChipStates(document.querySelector('#dish-quick-notes'), '');
   const postBox = document.querySelector('#post-add-actions');
   if (postBox) {
     postBox.hidden = false;

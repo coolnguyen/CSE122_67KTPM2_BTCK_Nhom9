@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Trung tâm phản hồi và đánh giá từ thực khách - MenuMind.">
     <title>Phản hồi · MenuMind</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23176b5b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-size='18' font-weight='800' fill='%23fff'%3EM%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="../css/common.css">
     <link rel="stylesheet" href="../css/header.css">
     <link rel="stylesheet" href="../css/manager-feedback-center.css">
@@ -78,28 +79,28 @@
                     <!-- ========================================================== -->
                     <div class="feedback-summary">
                         <div>
-                            <strong id="avg-rating">4,8</strong>
-                            <span id="avg-stars" aria-label="Đánh giá trung bình 4.8 trên 5 sao">★★★★★</span>
-                            <small id="feedback-count">10 phản hồi</small>
+                            <strong id="avg-rating">—</strong>
+                            <span id="avg-stars" aria-label="Đánh giá trung bình">☆☆☆☆☆</span>
+                            <small id="feedback-count">Đang tải...</small>
                         </div>
                         <div>
                             <p>Tích cực (4 - 5 sao)</p>
-                            <strong id="positive-percent">90%</strong>
-                            <i><span id="positive-bar" style="width:90%"></span></i>
+                            <strong id="positive-percent">—</strong>
+                            <i><span id="positive-bar" style="width:0%"></span></i>
                         </div>
                         <div>
                             <p>Cần cải thiện (≤ 3 sao)</p>
-                            <strong id="negative-percent">10%</strong>
-                            <i><span id="negative-bar" style="width:10%"></span></i>
+                            <strong id="negative-percent">—</strong>
+                            <i><span id="negative-bar" style="width:0%"></span></i>
                         </div>
                     </div>
 
                     <div class="feedback-triage-bar" role="region" aria-label="Lọc và phân loại phản hồi">
-                        <div id="feedback-triage-tabs" class="triage-tabs" role="tablist" aria-label="Nhóm ưu tiên phản hồi">
-                            <button type="button" class="triage-tab active" data-fb-tab="all" role="tab" aria-selected="true">Tất cả</button>
-                            <button type="button" class="triage-tab" data-fb-tab="unreplied" role="tab" aria-selected="false">Chưa trả lời</button>
-                            <button type="button" class="triage-tab" data-fb-tab="low" role="tab" aria-selected="false">≤ 3 sao cần xử lý</button>
-                            <button type="button" class="triage-tab" data-fb-tab="replied" role="tab" aria-selected="false">Đã phản hồi</button>
+                        <div id="feedback-triage-tabs" class="triage-tabs" role="group" aria-label="Nhóm ưu tiên phản hồi">
+                            <button type="button" class="triage-tab active" data-fb-tab="all" aria-pressed="true">Tất cả</button>
+                            <button type="button" class="triage-tab" data-fb-tab="unreplied" aria-pressed="false">Chưa trả lời</button>
+                            <button type="button" class="triage-tab" data-fb-tab="low" aria-pressed="false">≤ 3 sao cần xử lý</button>
+                            <button type="button" class="triage-tab" data-fb-tab="replied" aria-pressed="false">Đã phản hồi</button>
                         </div>
                         <div class="feedback-filter-row">
                             <label class="feedback-search-field" for="feedback-search">
@@ -202,6 +203,7 @@
 
             <div class="dialog-actions">
                 <button type="button" class="button quiet" data-close="reply-dialog">Đóng</button>
+                <button type="submit" class="button quiet" id="btn-save-reply-next" value="next">Gửi &amp; mở kế tiếp</button>
                 <button type="submit" class="button primary" id="btn-save-reply">Gửi phản hồi</button>
             </div>
         </form>
