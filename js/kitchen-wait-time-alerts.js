@@ -12,7 +12,8 @@ function kitchenAlertsPage() {
   const alertsOn = typeof isLateAlertEnabled === 'function' ? isLateAlertEnabled() : true;
 
   if (thresholdSelect && !thresholdInitialized) {
-    const defaultThreshold = typeof getAlertThreshold === 'function' ? getAlertThreshold() : 15;
+    const savedThreshold = Number(sessionStorage.getItem('menumind:alertThreshold') || 0);
+    const defaultThreshold = savedThreshold || (typeof getAlertThreshold === 'function' ? getAlertThreshold() : 15);
     if (![...thresholdSelect.options].some(opt => Number(opt.value) === defaultThreshold)) {
       const opt = document.createElement('option');
       opt.value = String(defaultThreshold);
@@ -100,9 +101,8 @@ function runLoadAI(form) {
   if (n / s > 8) {
     el.innerHTML = `
       <div class="ai-warning" role="alert">
-        <p class="confidence">Độ tin cậy: <strong>40%</strong> (Quá tải cao)</p>
-        <strong>AI cảnh báo vượt ngưỡng an toàn bếp</strong>
-        <p>Tỷ lệ tải hiện tại là <strong>${(n / s).toFixed(1)} đơn/đầu bếp</strong> (vượt ngưỡng tối đa 8 đơn/người). Khuyến nghị điều động thêm nhân sự ca phụ hoặc tạm khóa nhận món phức tạp.</p>
+        <strong>Cảnh báo vượt ngưỡng an toàn bếp (${(n / s).toFixed(1)} đơn/đầu bếp)</strong>
+        <p>Tỷ lệ tải vượt ngưỡng khuyến nghị 8 đơn/người. Hãy điều động thêm nhân sự ca phụ hoặc tạm ẩn các món chế biến phức tạp trong 20 phút tới.</p>
       </div>
     `;
     return;
@@ -119,7 +119,8 @@ function runLoadAI(form) {
       <article class="ai-answer">
         <p class="confidence">Độ tin cậy <strong>${confidence}%</strong> · Tải bếp ${loadPct}%</p>
         <h3>Thời gian chờ dự kiến: ${mins}–${mins + 4} phút</h3>
-        <p id="ai-load-copy">Ưu tiên đẩy nhanh các đơn vượt ngưỡng chờ, mở thêm quầy sơ chế nhanh và gom nhóm các món trùng nguyên liệu trong 20 phút tới.</p>
+        <label class="sr-only" for="ai-load-copy">Kế hoạch điều phối bếp</label>
+        <textarea id="ai-load-copy" rows="3" aria-label="Kế hoạch điều phối bếp">Ưu tiên đẩy nhanh các đơn vượt ngưỡng chờ, mở thêm quầy sơ chế nhanh và gom nhóm các món trùng nguyên liệu trong 20 phút tới.</textarea>
         <details>
           <summary>Vì sao AI đưa ra dự báo này?</summary>
           <ul>
@@ -130,13 +131,13 @@ function runLoadAI(form) {
         </details>
         <div class="ai-actions">
           <button type="button" class="button small primary" data-action="apply-load-plan">Áp dụng &amp; Ưu tiên đơn trễ</button>
-          <button type="button" class="button small quiet" data-action="edit-ai">Sửa kế hoạch</button>
+          <button type="button" class="button small quiet" data-action="edit-ai">Chỉnh sửa</button>
           <button type="button" class="link-button" data-action="rerun-load">Tạo lại</button>
           <button type="button" class="link-button danger-text" data-action="reject-ai">Từ chối</button>
         </div>
       </article>
     `;
-  }, 450);
+  }, 400);
 }
 
 document.addEventListener('input', e => {
@@ -156,7 +157,7 @@ document.addEventListener('click', e => {
     o.priority = !o.priority;
     o.updatedAt = new Date().toISOString();
     if (typeof updateOrderRemote === 'function') updateOrderRemote(o).catch(console.warn);
-    setStore('orders', orders);
+    setStore('orders', orders, false, { tableCode: o.table });
     toast(o.priority ? `Đã ưu tiên đơn ${o.id} (Bàn ${o.table})` : `Đã bỏ ưu tiên đơn ${o.id}`);
     kitchenAlertsPage();
     return;
@@ -176,19 +177,18 @@ document.addEventListener('click', e => {
     if (prioritizedCount > 0) setStore('orders', orders);
     setStore('aiDecision', {
       type: action,
-      content: document.querySelector('#ai-load-copy')?.textContent?.trim() || '',
+      content: document.querySelector('#ai-load-copy')?.value?.trim() || '',
       savedAt: new Date().toISOString()
     });
     kitchenAlertsPage();
-    toast(`Đã áp dụng kế hoạch AI và tự động gắn cờ ưu tiên ${prioritizedCount} đơn trễ!`);
+    toast(`Đã áp dụng kế hoạch AI và gắn cờ ưu tiên ${prioritizedCount} đơn trễ!`);
   }
   if (action === 'edit-ai') {
-    const p = b.closest('.ai-answer')?.querySelector('#ai-load-copy');
-    if (p) {
-      p.contentEditable = 'true';
-      p.classList.add('editable-ai-box');
-      p.focus();
-      toast('Bạn có thể sửa nội dung kế hoạch điều phối trước khi áp dụng', 'info');
+    const ta = b.closest('.ai-answer')?.querySelector('#ai-load-copy');
+    if (ta) {
+      ta.focus();
+      ta.select?.();
+      toast('Bạn có thể chỉnh sửa trực tiếp kế hoạch điều phối', 'info');
     }
   }
   if (action === 'rerun-load') {
@@ -207,6 +207,7 @@ document.addEventListener('click', e => {
 
 document.addEventListener('change', e => {
   if (e.target.id === 'alert-threshold') {
+    sessionStorage.setItem('menumind:alertThreshold', e.target.value);
     kitchenAlertsPage();
   }
 });

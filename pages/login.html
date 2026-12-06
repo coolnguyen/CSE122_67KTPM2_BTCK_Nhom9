@@ -36,6 +36,7 @@
     <main id="main-content" class="site-main">
         <div class="auth-layout">
             <section>
+                <a class="back-to-diner" href="../index.html">← Quay lại khu vực thực khách</a>
                 <p class="kicker">Không gian vận hành MenuMind</p>
                 <h1>Một tài khoản.<br>Đúng khu vực làm việc.</h1>
                 <p>Đăng nhập bằng tài khoản nhà hàng. MenuMind tự nhận diện vai trò và đưa bạn đến đúng bảng điều phối thời gian thực.</p>
@@ -49,8 +50,27 @@
             </section>
             <section class="auth-panel" aria-labelledby="login-title">
                 <h2 id="login-title">Đăng nhập nhân viên</h2>
-                <div class="demo-accounts-box">
-                    <p class="demo-title">Đăng nhập nhanh theo vai trò (Click để chuyển ngay):</p>
+                <div id="login-redirect-notice" aria-live="polite"></div>
+
+                <form id="login-form" class="login-form" novalidate>
+                    <label>
+                        Email công việc
+                        <input id="login-email" name="email" type="email" autocomplete="username" required placeholder="ten@menumind.vn">
+                    </label>
+                    <label>
+                        Mật khẩu
+                        <div class="password-field">
+                            <input id="login-password" name="password" type="password" autocomplete="current-password" minlength="6" required placeholder="Nhập mật khẩu của bạn">
+                            <button type="button" id="toggle-password" class="password-toggle" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button>
+                        </div>
+                    </label>
+                    <button class="button primary full" type="submit">Đăng nhập</button>
+                    <div id="login-feedback" class="form-feedback" role="status" aria-live="polite"></div>
+                </form>
+
+                <details class="demo-accounts-box" id="demo-accounts-box">
+                    <summary>Tài khoản dùng thử nội bộ (Chế độ ngoại tuyến)</summary>
+                    <p class="demo-title">Chọn nhanh vai trò để trải nghiệm hệ thống cục bộ:</p>
                     <div class="demo-chips">
                         <button type="button" class="chip-account" data-login-email="thuha@menumind.vn" title="Đăng nhập Quản lý (Thu Hà)">
                             🧑‍💼 Quản lý (Thu Hà)
@@ -65,20 +85,7 @@
                             🛎️ Phục vụ (Linh Chi)
                         </button>
                     </div>
-                </div>
-
-                <form id="login-form" class="login-form">
-                    <label>
-                        Email công việc
-                        <input name="email" type="email" autocomplete="username" required placeholder="ten@menumind.vn">
-                    </label>
-                    <label>
-                        Mật khẩu
-                        <input name="password" type="password" autocomplete="current-password" minlength="6" required placeholder="Nhập mật khẩu (mặc định: 123456)">
-                    </label>
-                    <button class="button primary full" type="submit">Đăng nhập</button>
-                    <div id="login-feedback" class="form-feedback" aria-live="polite"></div>
-                </form>
+                </details>
                 <p class="privacy-note">Quyền truy cập được kiểm soát theo vai trò và trạng thái tài khoản trên hệ thống thời gian thực.</p>
             </section>
         </div>

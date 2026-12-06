@@ -3,37 +3,78 @@
 // ==========================================================================
 
 let generalOrderNote = '';
-let isOrderConfirmed = false;
+let isOrderConfirmed = true;
+let isOrderSubmitting = false;
+let staleCartDismissed = false;
+
+function getCartNoteDraft(table) {
+  if (typeof draftStore === 'undefined') return generalOrderNote;
+  return draftStore.get(`cart-note:${table}`, generalOrderNote);
+}
+
+function setCartNoteDraft(table, value) {
+  generalOrderNote = String(value || '');
+  if (typeof draftStore !== 'undefined') {
+    draftStore.set(`cart-note:${table}`, generalOrderNote);
+  }
+}
 
 function computeCartBreakdown(table) {
-  const cart = typeof getTableCart === 'function' ? getTableCart(table) : [];
+  const reconciled = typeof reconcileTableCart === 'function'
+    ? reconcileTableCart(table)
+    : null;
+  const cart = reconciled ? reconciled.cart : (typeof getTableCart === 'function' ? getTableCart(table) : []);
   const menuItems = getStore('menuItems', appData.menuItems || []);
-  const details = cart
-    .map((c, index) => ({
-      ...c,
-      qty: Math.min(10, Math.max(1, Number.parseInt(c.qty, 10) || 1)),
-      index,
-      item: menuItems.find(i => i.id === c.menuId)
-    }))
-    .filter(x => x.item);
+  const rows = reconciled
+    ? reconciled.rows
+    : cart.map((c, index) => {
+        const item = menuItems.find(i => i.id === c.menuId) || null;
+        return {
+          ...c,
+          index,
+          qty: Math.min(10, Math.max(1, Number.parseInt(c.qty, 10) || 1)),
+          item,
+          unavailable: !item || !item.available,
+          priceChanged: false,
+          currentPrice: Number(item?.price || 0)
+        };
+      });
 
-  const subtotal = details.reduce((s, x) => s + x.item.price * x.qty, 0);
+  const validDetails = rows.filter(x => !x.unavailable && x.item);
+  const unavailableItems = rows.filter(x => x.unavailable);
+  const priceChangedItems = rows.filter(x => x.priceChanged && !x.unavailable);
+  const subtotal = validDetails.reduce((s, x) => s + x.currentPrice * x.qty, 0);
   const serviceFee = Math.round(subtotal * 0.05);
   const grandTotal = subtotal + serviceFee;
-  const totalQty = details.reduce((s, x) => s + x.qty, 0);
-  const maxPrepTime = details.length ? Math.max(...details.map(x => Number(x.item.time) || 12)) : 12;
+  const totalQty = validDetails.reduce((s, x) => s + x.qty, 0);
+  const maxPrepTime = validDetails.length ? Math.max(...validDetails.map(x => Number(x.item.time) || 12)) : 12;
 
-  return { cart, details, subtotal, serviceFee, grandTotal, totalQty, maxPrepTime };
+  return {
+    cart,
+    rows,
+    details: validDetails,
+    unavailableItems,
+    priceChangedItems,
+    isStaleCart: Boolean(reconciled?.isStaleCart) && !staleCartDismissed,
+    subtotal,
+    serviceFee,
+    grandTotal,
+    totalQty,
+    maxPrepTime
+  };
 }
 
 function updateBillSummaryInPlace(table) {
-  const { details, subtotal, serviceFee, grandTotal, totalQty, maxPrepTime } = computeCartBreakdown(table);
+  const browseOnly = typeof isBrowseOnlyMode === 'function' ? isBrowseOnlyMode() : false;
+  const { rows, details, unavailableItems, subtotal, serviceFee, grandTotal, totalQty, maxPrepTime } = computeCartBreakdown(table);
   const payment = getTablePayment(table);
-  const locked = paymentLocksOrdering(payment, table);
+  const locked = !browseOnly && paymentLocksOrdering(payment, table);
 
-  details.forEach(x => {
+  rows.forEach(x => {
     const lineStrong = document.querySelector(`[data-cart-line-total="${x.index}"]`);
-    if (lineStrong) lineStrong.textContent = money(x.item.price * x.qty);
+    if (lineStrong) lineStrong.textContent = x.unavailable ? 'Tạm hết' : money(x.currentPrice * x.qty);
+    const qtyVal = document.querySelector(`[data-cart-qty-val="${x.index}"]`);
+    if (qtyVal) qtyVal.textContent = String(x.qty);
   });
 
   const kickerEl = document.querySelector('#bill-kicker-eta');
@@ -50,71 +91,189 @@ function updateBillSummaryInPlace(table) {
   if (feeEl) feeEl.textContent = money(serviceFee);
   if (grandEl) grandEl.textContent = money(grandTotal);
   if (submitBtn && confirmCb) {
-    submitBtn.disabled = !confirmCb.checked || locked || !details.length;
+    const blocked = !confirmCb.checked || locked || !details.length || unavailableItems.length > 0 || browseOnly || isOrderSubmitting;
+    submitBtn.disabled = blocked;
+    if (!locked && !isOrderSubmitting) {
+      submitBtn.textContent = unavailableItems.length > 0
+        ? 'Xóa món tạm hết trước khi gửi'
+        : browseOnly
+          ? 'Chọn bàn để gửi đơn'
+          : `Gửi ${totalQty} món đến bếp`;
+    }
   }
 }
 
 function cartPage() {
+  const browseOnly = typeof isBrowseOnlyMode === 'function' ? isBrowseOnlyMode() : false;
   const table = typeof getActiveTable === 'function' ? getActiveTable() : (sessionStorage.getItem('menumind:table') || 'A01');
-  const { details, subtotal, serviceFee, grandTotal, totalQty, maxPrepTime } = computeCartBreakdown(table);
+  const {
+    rows,
+    details,
+    unavailableItems,
+    priceChangedItems,
+    isStaleCart,
+    subtotal,
+    serviceFee,
+    grandTotal,
+    totalQty,
+    maxPrepTime
+  } = computeCartBreakdown(table);
+
+  generalOrderNote = getCartNoteDraft(table);
 
   const payment = getTablePayment(table);
-  const locked = paymentLocksOrdering(payment, table);
+  const locked = !browseOnly && paymentLocksOrdering(payment, table);
   const lockMessage = orderingLockMessage(payment, table);
+  const existingOrders = typeof getSessionOrders === 'function'
+    ? getSessionOrders(table).filter(o => o.status !== 'cancelled')
+    : [];
 
   const kicker = document.querySelector('#cart-kicker');
   const subtitle = document.querySelector('#cart-subtitle');
   const headActions = document.querySelector('#cart-head-actions');
   const wrapper = document.querySelector('#cart-content-wrapper');
 
-  if (kicker) kicker.textContent = `Bàn ${table}`;
+  if (kicker) kicker.textContent = browseOnly ? 'Chế độ xem tham khảo' : `Bàn ${table}`;
   if (subtitle) {
     subtitle.textContent = locked
       ? lockMessage
-      : 'Bạn có thể điều chỉnh số lượng, thêm ghi chú riêng cho bếp hoặc bỏ món trước khi gửi.';
+      : 'Bạn có thể điều chỉnh số lượng, sửa ghi chú cho từng món hoặc bỏ món trước khi gửi vào bếp.';
   }
   if (headActions) {
     headActions.innerHTML = locked
       ? `<a class="button quiet" href="diner-order-status.html">Theo dõi đơn &amp; Thanh toán</a>`
       : `
-        ${details.length ? `<button type="button" class="button quiet danger-text" id="btn-clear-cart">Xóa giỏ món</button>` : ''}
+        ${rows.length ? `<button type="button" class="button quiet danger-text" id="btn-clear-cart">Xóa giỏ món</button>` : ''}
         <a class="button quiet" href="diner-menu.html">+ Thêm món</a>
       `;
   }
 
   if (!wrapper) return;
 
-  if (!details.length) {
-    isOrderConfirmed = false;
+  if (!rows.length) {
     wrapper.innerHTML = emptyState(
       'Giỏ món đang trống',
-      locked ? lockMessage : `Bàn ${table} chưa có món nào trong giỏ chờ gửi. Hãy khám phá thực đơn để chọn món.`,
       locked
-        ? `<a class="button primary" href="diner-order-status.html">Xem tiến độ đơn Bàn ${escapeHtml(table)}</a>`
-        : `<a class="button primary" href="diner-menu.html">Xem thực đơn</a>`
+        ? escapeHtml(lockMessage)
+        : existingOrders.length > 0
+          ? `Bàn ${escapeHtml(table)} hiện có ${existingOrders.length} lần gọi đã gửi vào bếp. Bạn có thể theo dõi tiến độ hoặc chọn thêm món mới.`
+          : `Bàn ${escapeHtml(table)} chưa có món nào trong giỏ chờ gửi. Hãy khám phá thực đơn để chọn món.`,
+      `<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;">
+        ${existingOrders.length > 0 || locked ? `<a class="button primary" href="diner-order-status.html">Theo dõi đơn Bàn ${escapeHtml(table)}</a>` : ''}
+        ${!locked ? `<a class="button ${existingOrders.length > 0 ? 'quiet' : 'primary'}" href="diner-menu.html">Xem thực đơn</a>` : ''}
+      </div>`
     );
     return;
   }
 
+  const alertsHtml = [];
+  if (browseOnly) {
+    alertsHtml.push(`
+      <div class="notice-banner info" role="status">
+        <div>
+          <strong>Bạn chưa chọn số bàn</strong>
+          <p>Vui lòng chọn bàn bạn đang ngồi để bếp biết chính xác nơi phục vụ.</p>
+        </div>
+        <button type="button" class="button small primary" data-action="open-table-picker">Chọn bàn ngồi</button>
+      </div>
+    `);
+  }
+  if (isStaleCart) {
+    alertsHtml.push(`
+      <div class="notice-banner info" role="status">
+        <div>
+          <strong>Phát hiện giỏ món từ phiên trước</strong>
+          <p>Giỏ món này đã được lưu từ lâu hoặc từ lượt dùng bàn trước. Bạn muốn giữ lại hay bắt đầu mới?</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="button small quiet" data-action="keep-stale-cart">Giữ lại</button>
+          <button type="button" class="button small danger" data-action="clear-stale-cart">Xóa giỏ cũ</button>
+        </div>
+      </div>
+    `);
+  }
+  if (unavailableItems.length > 0) {
+    alertsHtml.push(`
+      <div class="notice-banner danger" role="alert">
+        <div>
+          <strong>Có ${unavailableItems.length} món trong giỏ hiện đã tạm hết hàng</strong>
+          <p>Vui lòng xóa các món tạm hết khỏi giỏ trước khi gửi đơn vào bếp.</p>
+        </div>
+        <button type="button" class="button small danger" data-action="purge-unavailable">Xóa món tạm hết</button>
+      </div>
+    `);
+  }
+  if (priceChangedItems.length > 0) {
+    const desc = priceChangedItems
+      .map(x => `${x.item.name}: ${money(x.addedPrice)} → ${money(x.currentPrice)}`)
+      .join(' · ');
+    alertsHtml.push(`
+      <div class="notice-banner warning" role="status">
+        <div>
+          <strong>Thực đơn vừa cập nhật giá</strong>
+          <p>${escapeHtml(desc)}</p>
+        </div>
+        <button type="button" class="button small quiet" data-action="ack-prices">Đã hiểu</button>
+      </div>
+    `);
+  }
+
+  const submitDisabled = !isOrderConfirmed || locked || !details.length || unavailableItems.length > 0 || browseOnly || isOrderSubmitting;
+  const submitLabel = locked
+    ? (payment?.status === 'paid' ? 'Phiên đã thanh toán' : 'Đã yêu cầu thanh toán')
+    : unavailableItems.length > 0
+      ? 'Xóa món tạm hết trước khi gửi'
+      : browseOnly
+        ? 'Chọn bàn để gửi đơn'
+        : `Gửi ${totalQty} món đến bếp`;
+
   wrapper.innerHTML = `
+    ${alertsHtml.join('')}
     <div class="checkout-layout">
       <section class="cart-list" aria-label="Các món đã chọn tại Bàn ${escapeHtml(table)}">
-        ${details.map(x => `
-          <article class="cart-row">
-            <div class="mini-food tone-${escapeHtml(String(x.item.id).slice(-1))}" data-dish-id="${escapeHtml(x.item.id)}">
-              ${dishPicture(x.item, 'mini-food-photo')}
-            </div>
-            <div>
-              <h2>${escapeHtml(x.item.name)}</h2>
-              <p>${x.note ? `Ghi chú món: ${escapeHtml(x.note)}` : `Chuẩn bị ~${x.item.time} phút · ${money(x.item.price)}/phần`}</p>
-              <button type="button" class="link-button danger-text" data-remove-cart="${x.index}" ${locked ? 'disabled' : ''}>Bỏ món</button>
-            </div>
-            <label>Số lượng
-              <input type="number" min="1" max="10" value="${x.qty}" data-cart-qty="${x.index}" ${locked ? 'disabled' : ''}>
-            </label>
-            <strong data-cart-line-total="${x.index}">${money(x.item.price * x.qty)}</strong>
-          </article>
-        `).join('')}
+        ${rows.map(x => {
+          const item = x.item;
+          const displayName = item?.name || x.name || x.menuId;
+          const priceNote = x.unavailable
+            ? '<span class="cart-item-alert">Món hiện tạm hết hàng — cần bỏ khỏi giỏ</span>'
+            : x.priceChanged
+              ? `<span>Đơn giá cập nhật: <s>${money(x.addedPrice)}</s> <strong>${money(x.currentPrice)}</strong> · ~${item.time} phút</span>`
+              : `<span>${money(x.currentPrice)}/phần · Chuẩn bị ~${item.time} phút</span>`;
+
+          return `
+            <article class="cart-row ${x.unavailable ? 'is-unavailable' : ''}">
+              <div class="mini-food tone-${escapeHtml(String(x.menuId).slice(-1))}" data-dish-id="${escapeHtml(x.menuId)}">
+                ${item ? dishPicture(item, 'mini-food-photo') : '<span aria-hidden="true">🍽️</span>'}
+              </div>
+              <div class="cart-item-info">
+                <h2>${escapeHtml(displayName)}</h2>
+                <p>${priceNote}</p>
+                ${!x.unavailable ? `
+                  <input
+                    class="cart-inline-note"
+                    type="text"
+                    maxlength="80"
+                    data-cart-note="${x.index}"
+                    placeholder="Ghi chú riêng cho bếp (vd: ít cay, không hành)..."
+                    aria-label="Ghi chú riêng cho món ${escapeHtml(displayName)}"
+                    value="${escapeHtml(x.note || '')}"
+                    ${locked ? 'disabled' : ''}>
+                ` : ''}
+                <button type="button" class="link-button danger-text" data-remove-cart="${x.index}" ${locked ? 'disabled' : ''}>Bỏ món</button>
+              </div>
+              <div class="cart-qty-control">
+                ${!x.unavailable ? `
+                  <div class="cart-qty-stepper" aria-label="Số lượng ${escapeHtml(displayName)}">
+                    <button type="button" data-cart-step="${x.index}" data-delta="-1" ${locked ? 'disabled' : ''} aria-label="Giảm 1 phần ${escapeHtml(displayName)}">−</button>
+                    <span data-cart-qty-val="${x.index}">${x.qty}</span>
+                    <button type="button" data-cart-step="${x.index}" data-delta="1" ${locked || x.qty >= 10 ? 'disabled' : ''} aria-label="Tăng 1 phần ${escapeHtml(displayName)}">+</button>
+                  </div>
+                ` : '<span class="status inactive">Tạm hết</span>'}
+              </div>
+              <strong class="cart-line-price" data-cart-line-total="${x.index}">${x.unavailable ? '—' : money(x.currentPrice * x.qty)}</strong>
+            </article>
+          `;
+        }).join('')}
       </section>
 
       <aside class="bill-panel">
@@ -133,27 +292,45 @@ function cartPage() {
         <label class="check">
           <input id="confirm-order" type="checkbox" ${isOrderConfirmed && !locked ? 'checked' : ''} ${locked ? 'disabled' : ''}>Tôi đã kiểm tra món, số lượng và các ghi chú
         </label>
-        <button id="submit-order" type="button" class="button primary full" ${(!isOrderConfirmed || locked) ? 'disabled' : ''}>
-          ${locked ? (payment?.status === 'paid' ? 'Phiên đã thanh toán' : 'Đã yêu cầu thanh toán') : 'Gửi đơn đến bếp'}
+        <button id="submit-order" type="button" class="button primary full" ${submitDisabled ? 'disabled' : ''}>
+          ${escapeHtml(submitLabel)}
         </button>
         <p class="fine-print">
           ${locked
-            ? 'Vui lòng nhờ nhân viên cấp phiên QR mới nếu muốn mở lượt dùng bàn mới.'
+            ? 'Vui lòng hoàn tất hoặc hủy yêu cầu thanh toán nếu bạn muốn gọi thêm món.'
             : 'Đơn hàng sẽ hiển thị ngay lập tức trên màn hình điều phối Bếp theo thời gian thực.'}
         </p>
       </aside>
     </div>
   `;
+
+  if (typeof updateCartCount === 'function') updateCartCount();
 }
 
 async function submitOrder() {
+  if (isOrderSubmitting) return;
   const table = typeof getActiveTable === 'function' ? getActiveTable() : (sessionStorage.getItem('menumind:table') || 'A01');
-  const cart = typeof getTableCart === 'function' ? getTableCart(table) : [];
-  if (!cart.length) return;
 
+  if (typeof isBrowseOnlyMode === 'function' && isBrowseOnlyMode()) {
+    if (typeof showTablePickerDialog === 'function') {
+      showTablePickerDialog({ onSelect: () => cartPage() });
+    }
+    return;
+  }
+
+  const breakdown = computeCartBreakdown(table);
+  if (breakdown.unavailableItems.length > 0) {
+    toast('Vui lòng xóa các món tạm hết khỏi giỏ trước khi gửi đơn', 'error');
+    cartPage();
+    return;
+  }
+  if (!breakdown.details.length) return;
+
+  isOrderSubmitting = true;
   const button = document.querySelector('#submit-order');
   if (button) {
     button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
     button.textContent = 'Đang đồng bộ...';
   }
 
@@ -167,7 +344,16 @@ async function submitOrder() {
     const sessions = typeof getLocalSessions === 'function' ? getLocalSessions() : {};
     const activeSession = sessions[table] || (typeof ensureTableSession === 'function' ? ensureTableSession(table, false) : null);
 
-    const items = cart.map(x => {
+    // Kiểm tra lại tình trạng còn hàng ngay trước khi gửi
+    const soldOutNow = breakdown.details.find(x => {
+      const live = menuItems.find(m => m.id === x.menuId);
+      return !live || !live.available;
+    });
+    if (soldOutNow) {
+      throw new Error(`Món "${soldOutNow.item?.name || soldOutNow.menuId}" vừa tạm hết hàng. Vui lòng kiểm tra lại giỏ.`);
+    }
+
+    const items = breakdown.details.map(x => {
       const menuItem = menuItems.find(i => i.id === x.menuId);
       const qty = Math.min(10, Math.max(1, Number.parseInt(x.qty, 10) || 1));
       if (menuItem) {
@@ -175,6 +361,7 @@ async function submitOrder() {
       }
       return {
         menuId: x.menuId,
+        name: menuItem?.name || x.menuId,
         qty,
         note: String(x.note || '').trim(),
         unitPrice: menuItem?.price || 0,
@@ -187,7 +374,7 @@ async function submitOrder() {
     const total = subtotal + serviceFee;
 
     const noteInput = document.querySelector('#order-general-note');
-    const customNote = String(noteInput?.value || generalOrderNote || '').trim();
+    const customNote = String(noteInput?.value ?? generalOrderNote ?? '').trim();
 
     const order = {
       id: `MM-${Date.now().toString().slice(-6)}`,
@@ -201,7 +388,8 @@ async function submitOrder() {
       subtotal,
       serviceFee,
       total,
-      note: customNote || 'Đơn gửi trực tiếp từ QR tại bàn'
+      note: customNote,
+      kitchenNote: ''
     };
 
     if (typeof createOrderRemote === 'function') {
@@ -217,14 +405,17 @@ async function submitOrder() {
     }
 
     orders.unshift(order);
-    setStore('orders', orders);
+    const saved = setStore('orders', orders, false, { tableCode: table });
+    if (!saved) {
+      throw new Error('Không thể lưu đơn hàng do đầy bộ nhớ trình duyệt.');
+    }
     setStore('lastOrder', order, true);
 
     if (typeof setTableCart === 'function') {
       setTableCart([], table);
     }
-    generalOrderNote = '';
-    isOrderConfirmed = false;
+    setCartNoteDraft(table, '');
+    if (typeof draftStore !== 'undefined') draftStore.clear(`cart-note:${table}`);
 
     toast(`Đã gửi đơn ${order.id} (Bàn ${table}) tới Bếp!`);
     setTimeout(() => {
@@ -232,6 +423,8 @@ async function submitOrder() {
     }, 450);
   } catch (error) {
     console.warn(error);
+    isOrderSubmitting = false;
+    if (button) button.removeAttribute('aria-busy');
     if (error.code === 'ORDER_LOCKED' || paymentLocksOrdering(undefined, table)) {
       if (button) {
         button.disabled = true;
@@ -239,7 +432,7 @@ async function submitOrder() {
       }
     } else if (button) {
       button.disabled = false;
-      button.textContent = 'Gửi đơn đến bếp';
+      button.textContent = `Gửi ${breakdown.totalQty} món đến bếp`;
     }
     toast(error.message || 'Không thể gửi đơn. Vui lòng thử lại.', 'error');
   }
@@ -248,9 +441,51 @@ async function submitOrder() {
 document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
+  const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
+
+  if (b.dataset.action === 'open-table-picker') {
+    if (typeof showTablePickerDialog === 'function') {
+      showTablePickerDialog({ onSelect: () => cartPage() });
+    }
+    return;
+  }
+
+  if (b.dataset.action === 'keep-stale-cart') {
+    staleCartDismissed = true;
+    const cart = typeof getTableCart === 'function' ? getTableCart(table) : [];
+    if (typeof setTableCart === 'function') setTableCart(cart, table);
+    cartPage();
+    toast('Đã giữ lại các món trong giỏ', 'info');
+    return;
+  }
+
+  if (b.dataset.action === 'clear-stale-cart') {
+    if (typeof setTableCart === 'function') setTableCart([], table);
+    staleCartDismissed = true;
+    cartPage();
+    toast('Đã xóa giỏ món cũ', 'info');
+    return;
+  }
+
+  if (b.dataset.action === 'purge-unavailable') {
+    if (typeof purgeUnavailableCartItems === 'function') {
+      const removed = purgeUnavailableCartItems(table);
+      cartPage();
+      toast(`Đã xóa ${removed} món tạm hết khỏi giỏ`, 'info');
+    }
+    return;
+  }
+
+  if (b.dataset.action === 'ack-prices') {
+    if (typeof acknowledgeCartPriceChanges === 'function') {
+      acknowledgeCartPriceChanges(table);
+      cartPage();
+    }
+    return;
+  }
 
   if (b.id === 'btn-clear-cart') {
-    const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
+    const snapshot = typeof getTableCart === 'function' ? [...getTableCart(table)] : [];
     const ok = typeof confirmAction === 'function'
       ? await confirmAction({
           title: `Xóa giỏ món Bàn ${table}`,
@@ -261,18 +496,81 @@ document.addEventListener('click', async e => {
       : true;
     if (!ok) return;
     if (typeof setTableCart === 'function') setTableCart([], table);
-    isOrderConfirmed = false;
     cartPage();
-    toast(`Đã làm trống giỏ món Bàn ${table}`, 'info');
+    toast(`Đã làm trống giỏ món Bàn ${table}`, {
+      tone: 'info',
+      actionLabel: 'Hoàn tác',
+      onAction: () => {
+        if (typeof setTableCart === 'function') setTableCart(snapshot, table);
+        cartPage();
+        toast('Đã khôi phục giỏ món');
+      }
+    });
+    return;
+  }
+
+  if (b.dataset.cartStep !== undefined) {
+    const idx = +b.dataset.cartStep;
+    const delta = +b.dataset.delta;
+    const cart = typeof getTableCart === 'function' ? getTableCart(table) : [];
+    const target = cart[idx];
+    if (!target) return;
+
+    const nextQty = (Number.parseInt(target.qty, 10) || 1) + delta;
+    if (nextQty <= 0) {
+      const removedItem = { ...target };
+      cart.splice(idx, 1);
+      if (typeof setTableCart === 'function') setTableCart(cart, table);
+      cartPage();
+      toast('Đã bỏ món khỏi giỏ', {
+        tone: 'info',
+        actionLabel: 'Hoàn tác',
+        onAction: () => {
+          const cur = typeof getTableCart === 'function' ? getTableCart(table) : [];
+          cur.splice(Math.min(idx, cur.length), 0, removedItem);
+          if (typeof setTableCart === 'function') setTableCart(cur, table);
+          cartPage();
+        }
+      });
+      return;
+    }
+
+    if (nextQty > 10) {
+      toast('Tối đa 10 phần cho mỗi món trong một lần đặt', 'info');
+      return;
+    }
+
+    // Kiểm tra tổng số lượng của cùng một món trên tất cả dòng ghi chú
+    const otherQty = cart.reduce((sum, x, i) => (i !== idx && x.menuId === target.menuId ? sum + (Number.parseInt(x.qty, 10) || 1) : sum), 0);
+    if (otherQty + nextQty > 10) {
+      toast('Tổng số lượng của món này tối đa 10 phần', 'info');
+      return;
+    }
+
+    target.qty = nextQty;
+    if (typeof setTableCart === 'function') setTableCart(cart, table);
+    updateBillSummaryInPlace(table);
     return;
   }
 
   if (b.dataset.removeCart !== undefined) {
-    const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
+    const idx = +b.dataset.removeCart;
     const cart = typeof getTableCart === 'function' ? getTableCart(table) : [];
-    cart.splice(+b.dataset.removeCart, 1);
+    const removed = cart.splice(idx, 1)[0];
     if (typeof setTableCart === 'function') setTableCart(cart, table);
     cartPage();
+    if (removed) {
+      toast('Đã bỏ món khỏi giỏ', {
+        tone: 'info',
+        actionLabel: 'Hoàn tác',
+        onAction: () => {
+          const cur = typeof getTableCart === 'function' ? getTableCart(table) : [];
+          cur.splice(Math.min(idx, cur.length), 0, removed);
+          if (typeof setTableCart === 'function') setTableCart(cur, table);
+          cartPage();
+        }
+      });
+    }
     return;
   }
 
@@ -282,46 +580,26 @@ document.addEventListener('click', async e => {
 });
 
 document.addEventListener('input', e => {
+  const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
   if (e.target.id === 'order-general-note') {
-    generalOrderNote = e.target.value;
+    setCartNoteDraft(table, e.target.value);
     return;
   }
-  if (e.target.dataset.cartQty !== undefined) {
-    const raw = String(e.target.value).trim();
-    if (raw === '') return;
-    const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
+  if (e.target.dataset.cartNote !== undefined) {
+    const idx = +e.target.dataset.cartNote;
     const cart = typeof getTableCart === 'function' ? getTableCart(table) : [];
-    const idx = +e.target.dataset.cartQty;
     if (cart[idx]) {
-      const clamped = Math.min(10, Math.max(1, Number.parseInt(raw, 10) || 1));
-      if (+raw > 10 || +raw < 1) e.target.value = String(clamped);
-      cart[idx].qty = clamped;
+      cart[idx].note = e.target.value.slice(0, 80);
       if (typeof setTableCart === 'function') setTableCart(cart, table);
-      // Cập nhật giá tại chỗ không phá hủy DOM để giữ nguyên focus trên ô input và checkbox xác nhận
-      updateBillSummaryInPlace(table);
     }
   }
 });
 
 document.addEventListener('change', e => {
-  if (e.target.dataset.cartQty !== undefined) {
-    const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
-    const cart = typeof getTableCart === 'function' ? getTableCart(table) : [];
-    const idx = +e.target.dataset.cartQty;
-    const clamped = Math.min(10, Math.max(1, Number.parseInt(e.target.value, 10) || 1));
-    e.target.value = String(clamped);
-    if (cart[idx]) {
-      cart[idx].qty = clamped;
-      if (typeof setTableCart === 'function') setTableCart(cart, table);
-      updateBillSummaryInPlace(table);
-    }
-  }
   if (e.target.id === 'confirm-order') {
     isOrderConfirmed = Boolean(e.target.checked);
-    const submitBtn = document.querySelector('#submit-order');
-    if (submitBtn) {
-      submitBtn.disabled = !isOrderConfirmed || paymentLocksOrdering();
-    }
+    const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
+    updateBillSummaryInPlace(table);
   }
 });
 

@@ -486,7 +486,91 @@
   color: #0f172a;
 }
 
+.saved-insights-log {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+  display: grid;
+  gap: 8px;
+}
+
+.saved-insights-log h3 {
+  margin: 0;
+  font-size: .84rem;
+  color: var(--ink);
+}
+
+.saved-insight-item {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: .78rem;
+  display: grid;
+  gap: 4px;
+}
+
+.saved-insight-item small {
+  color: var(--muted);
+  font-size: .7rem;
+}
+
 /* Giao diện tối (Dark mode) */
+[data-theme="dark"] .ai-panel {
+  background: #142323;
+  border-color: rgba(217, 231, 166, 0.24);
+}
+
+[data-theme="dark"] .ai-head {
+  border-block-end-color: rgba(217, 231, 166, 0.14);
+}
+
+[data-theme="dark"] .ai-head p {
+  color: #a8c88f;
+}
+
+[data-theme="dark"] .ai-panel .form-field input,
+[data-theme="dark"] .ai-panel .form-field select,
+[data-theme="dark"] #ai-theme-copy {
+  background: #0f191a;
+  border-color: #2c4344;
+  color: var(--ink);
+}
+
+[data-theme="dark"] .ai-loading,
+[data-theme="dark"] .ai-answer {
+  background: #182829;
+  border-color: rgba(217, 231, 166, 0.2);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .confidence {
+  background: rgba(132, 204, 22, 0.18);
+  color: #d9f99d;
+}
+
+[data-theme="dark"] .confidence.low {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
+[data-theme="dark"] .theme-list b {
+  color: #6ee7b7;
+}
+
+[data-theme="dark"] .ai-warning {
+  background: rgba(243, 170, 66, 0.14);
+  border-color: rgba(243, 170, 66, 0.36);
+}
+
+[data-theme="dark"] .ai-warning strong {
+  color: #fcd34d;
+}
+
+[data-theme="dark"] .ai-warning p {
+  color: var(--ink-2);
+}
+
 [data-theme="dark"] .feedback-reply {
   background: rgba(34, 197, 94, 0.12);
   border-color: rgba(34, 197, 94, 0.3);

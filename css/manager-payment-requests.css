@@ -72,17 +72,28 @@
   font-size: .8rem;
 }
 
+.payment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
 @media (max-width: 640px) {
   .metric-strip {
     grid-template-columns: 1fr 1fr;
   }
 
-  .metric-strip>div:nth-child(2) {
+  .metric-strip>div:nth-child(2n) {
     border-inline-end: 0;
   }
 
   .metric-strip>div {
     border-block-end: 1px solid var(--line);
+  }
+
+  .metric-strip>div:nth-last-child(-n+2) {
+    border-block-end: 0;
   }
 
   .responsive-table table,
@@ -100,19 +111,23 @@
     padding: 12px;
     margin-block-end: 10px;
     border: 1px solid var(--line);
+    border-radius: 10px;
   }
 
   .responsive-table td {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: 20px;
+    align-items: center;
+    gap: 8px 16px;
     padding: 10px 4px;
   }
 
   .responsive-table td::before {
     content: attr(data-label);
     color: var(--muted);
-    font-size: .68rem;
+    font-size: .72rem;
+    font-weight: 600;
   }
 
   .responsive-table td:first-child {

@@ -120,11 +120,13 @@
   align-items: center;
   gap: 12px;
   min-width: 190px;
+  overflow-wrap: anywhere;
 }
 
 .table-title > div {
   display: grid;
   gap: 2px;
+  min-width: 0;
 }
 
 .table-title strong {
@@ -175,6 +177,16 @@
   vertical-align: middle;
 }
 
+[data-theme="dark"] .account-directory-warning {
+  background: rgba(243, 170, 66, 0.14);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .current-account {
+  color: #9ae6b4;
+  background: rgba(34, 197, 94, 0.22);
+}
+
 /* Empty State */
 .table-empty-state {
   display: grid;
@@ -211,6 +223,10 @@
 
 /* Responsive & Mobile Card Transformation */
 @media (max-width: 768px) {
+  .table-title {
+    min-width: 0;
+  }
+
   .table-tools {
     align-items: stretch;
     flex-direction: column;
@@ -255,11 +271,12 @@
 
   .responsive-table td {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 16px;
+    gap: 10px 16px;
     padding: 8px 0;
-    border-bottom: 1px dashed rgba(0, 0, 0, 0.06);
+    border-bottom: 1px dashed var(--line);
   }
 
   .responsive-table td:last-child {

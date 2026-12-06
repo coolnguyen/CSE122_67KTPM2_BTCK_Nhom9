@@ -35,61 +35,63 @@
     </header>
 
     <main id="main-content" class="site-main">
-        <header class="page-head">
-            <div>
-                <p class="kicker">Chi tiết món</p>
-                <h1>Một lựa chọn đáng thử</h1>
-                <p>Xem thành phần, tùy chỉnh khẩu phần và ghi chú trực tiếp cho bếp.</p>
-            </div>
-        </header>
+        <nav class="breadcrumb" id="dish-breadcrumb" aria-label="Đường dẫn">
+            <a href="diner-menu.html">← Thực đơn</a>
+            <span aria-hidden="true">/</span>
+            <span id="dish-breadcrumb-cat">Chi tiết món</span>
+        </nav>
 
-        <div class="detail-layout">
+        <div id="dish-detail-container" class="detail-layout">
             <article class="detail-card">
                 <div class="detail-visual tone-1" id="detail-visual">
-                    <img class="detail-photo" id="dish-img" src="../assets/images/menu/m01.jpg" alt="Món ăn" width="720" height="480">
+                    <img class="detail-photo" id="dish-img" src="" alt="Hình minh họa món ăn" width="720" height="480">
+                    <span class="dish-fallback" id="dish-fallback" hidden aria-hidden="true">🍽️</span>
                     <div>
-                        <small id="dish-category">Món chính</small>
-                        <strong id="dish-time">15 phút chuẩn bị</strong>
+                        <small id="dish-category">Đang tải...</small>
+                        <strong id="dish-time">—</strong>
                     </div>
                 </div>
                 <div class="detail-copy">
                     <div class="dish-meta">
-                        <span id="dish-rating">★ 4.8 · 120 lượt gọi</span>
-                        <span id="dish-tags">Đặc sắc · Thanh nhẹ</span>
+                        <span id="dish-rating">—</span>
+                        <span id="dish-tags"></span>
                     </div>
-                    <h2 id="dish-name">Cá hồi sốt quýt</h2>
-                    <p id="dish-desc">Cá hồi áp chảo thơm giòn dùng kèm sốt quýt tươi thanh nhẹ và rau củ mùa thu.</p>
+                    <h1 id="dish-name">Đang tải món ăn...</h1>
+                    <p id="dish-desc">Thông tin chi tiết, khẩu phần và ghi chú trực tiếp cho bếp.</p>
+                    <div class="dish-tags-row" id="dish-tags-row"></div>
                     <dl class="nutrition">
-                        <div><dt>Năng lượng</dt><dd id="dish-cal">~520 kcal</dd></div>
-                        <div><dt>Protein</dt><dd id="dish-protein">32 g</dd></div>
-                        <div><dt>Độ cay</dt><dd id="dish-spicy">Không cay</dd></div>
+                        <div><dt>Năng lượng*</dt><dd id="dish-cal">—</dd></div>
+                        <div><dt>Đạm (Protein)*</dt><dd id="dish-protein">—</dd></div>
+                        <div><dt>Độ cay</dt><dd id="dish-spicy">—</dd></div>
                     </dl>
+                    <p class="nutrition-disclaimer">* Giá trị năng lượng và đạm ước tính tham khảo theo khẩu phần tiêu chuẩn.</p>
                 </div>
             </article>
 
-            <form id="dish-form" class="order-panel" data-price="185000">
+            <form id="dish-form" class="order-panel" data-price="0">
                 <p class="kicker">Tùy chỉnh món</p>
-                <h2 id="dish-price">185.000 ₫</h2>
-                <input type="hidden" name="menuId" id="dish-menuId" value="m01">
+                <h2 id="dish-price">—</h2>
+                <input type="hidden" name="menuId" id="dish-menuId" value="">
                 <fieldset>
                     <legend>Khẩu phần</legend>
                     <div class="stepper">
-                        <button type="button" data-step="-1">−</button>
-                        <input id="dish-qty" name="qty" type="number" min="1" max="10" value="1" aria-label="Số lượng">
-                        <button type="button" data-step="1">+</button>
+                        <button type="button" data-step="-1" aria-label="Giảm 1 phần">−</button>
+                        <input id="dish-qty" name="qty" type="number" min="1" max="10" value="1" aria-label="Số lượng phần">
+                        <button type="button" data-step="1" aria-label="Tăng 1 phần">+</button>
                     </div>
                 </fieldset>
                 <label>
-                    Ghi chú cho bếp
-                    <textarea name="note" rows="4" maxlength="120" placeholder="Ví dụ: không hành, ít cay..."></textarea>
-                    <small>Các yêu cầu dị ứng cần báo trực tiếp với nhân viên.</small>
+                    Ghi chú cho bếp (tùy chọn)
+                    <textarea id="dish-note" name="note" rows="3" maxlength="120" placeholder="Ví dụ: không hành, ít cay, sốt để riêng..."></textarea>
+                    <small>Nếu có dị ứng thực phẩm nghiêm trọng, vui lòng báo thêm với nhân viên phục vụ.</small>
                 </label>
                 <div class="order-total">
                     <span>Tạm tính</span>
-                    <strong id="dish-total">185.000 ₫</strong>
+                    <strong id="dish-total">—</strong>
                 </div>
                 <button class="button primary full" type="submit">Thêm vào giỏ</button>
-                <a class="button quiet full" href="diner-menu.html">Quay lại thực đơn</a>
+                <div id="post-add-actions" class="post-add-actions" hidden aria-live="polite"></div>
+                <a class="button quiet full" id="back-to-menu-link" href="diner-menu.html">Quay lại thực đơn</a>
             </form>
         </div>
     </main>

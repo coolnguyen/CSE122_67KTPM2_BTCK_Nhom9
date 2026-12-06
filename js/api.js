@@ -80,7 +80,14 @@ const api = {
     const tableCode = String(orderData.table || 'A01').trim().toUpperCase();
     const sessions = typeof getLocalSessions === 'function' ? getLocalSessions() : {};
     const activeSession = sessions[tableCode] || (typeof ensureTableSession === 'function' ? ensureTableSession(tableCode, false) : null);
-    const items = Array.isArray(orderData.items) ? orderData.items : [];
+    const menuItems = this.getMenuItems();
+    const items = (Array.isArray(orderData.items) ? orderData.items : []).map(x => {
+      const m = menuItems.find(i => i.id === x.menuId);
+      return {
+        ...x,
+        name: x.name || m?.name || x.menuId
+      };
+    });
     const subtotal = orderData.subtotal || items.reduce((sum, x) => sum + (Number(x.unitPrice) || 0) * (Number(x.qty) || 1), 0);
     const serviceFee = orderData.serviceFee ?? Math.round(subtotal * 0.05);
     const total = orderData.total || (subtotal + serviceFee);
@@ -93,6 +100,7 @@ const api = {
       serviceFee,
       total,
       note: orderData.note ? String(orderData.note).trim() : '',
+      kitchenNote: orderData.kitchenNote ? String(orderData.kitchenNote).trim() : '',
       status: 'new',
       priority: Boolean(orderData.priority),
       wait: 0,
@@ -180,13 +188,10 @@ const api = {
 
 window.api = api;
 
-// Đồng bộ dữ liệu liên thông thời gian thực giữa các Tab (Cross-Tab Synchronization)
-window.addEventListener('storage', event => {
-  if (event.key && event.key.startsWith(API_STORAGE_PREFIX)) {
-    if (typeof triggerRealtimeRender === 'function') {
-      triggerRealtimeRender(event.key.replace(API_STORAGE_PREFIX, ''));
-      return;
-    }
+// Đồng bộ liên tab được điều phối tập trung tại js/common.js để tránh re-render trùng lặp.
+if (typeof triggerRealtimeRender !== 'function') {
+  window.addEventListener('storage', event => {
+    if (!event.key || !event.key.startsWith(API_STORAGE_PREFIX)) return;
     if (typeof kitchenBoardPageV2 === 'function' && document.querySelector('#kitchen-board-wrapper')) {
       kitchenBoardPageV2();
     }
@@ -196,5 +201,5 @@ window.addEventListener('storage', event => {
     if (typeof managerPaymentsPage === 'function' && document.querySelector('#manager-payments-wrapper')) {
       managerPaymentsPage();
     }
-  }
-});
+  });
+}

@@ -8,6 +8,11 @@ let SUPABASE_URL = window.MENUMIND_SUPABASE?.url || '';
 let SUPABASE_KEY = window.MENUMIND_SUPABASE?.key || '';
 let remoteEnabled = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
+function isRemoteEnabled() {
+  return Boolean(remoteEnabled);
+}
+window.isRemoteEnabled = isRemoteEnabled;
+
 function isRealAuthToken(token) {
   return Boolean(token && typeof token === 'string' && !token.startsWith('demo-') && token !== 'demo-local-token');
 }
@@ -213,7 +218,16 @@ function clearTableCartStorage(code) {
 
 async function validateQrSession(table, token) {
   const code = String(table || '').trim().toUpperCase();
-  if (!code) return false;
+  if (!code || !/^[A-Z0-9_-]{1,10}$/.test(code)) return false;
+
+  const tables = typeof getStore === 'function' ? getStore('tables', appData?.tables || []) : [];
+  const tableObj = tables.find(t => String(t.id || '').toUpperCase() === code);
+  if (tables.length > 0 && !tableObj) {
+    return false;
+  }
+  if (tableObj && tableObj.status === 'cleaning') {
+    return false;
+  }
 
   const sessions = getLocalSessions();
   const localSession = sessions[code];
@@ -223,23 +237,34 @@ async function validateQrSession(table, token) {
     if (localSession.status === 'closed' || !notExpired) {
       return false;
     }
-    if (!token || localSession.token === token) {
-      return true;
+    if (token && localSession.token && localSession.token !== token) {
+      return false;
     }
+    return true;
   }
 
-  const tables = typeof getStore === 'function' ? getStore('tables', []) : [];
-  const tableObj = tables.find(t => t.id === code);
-  if (tableObj && tableObj.status === 'cleaning') {
-    return false;
-  }
-
-  const created = ensureTableSession(code, false);
-  if (token && created.token !== token) {
+  // Nếu chưa có phiên cục bộ nhưng có token hợp lệ gửi từ QR in sẵn (hoặc Supabase)
+  if (token) {
+    if (remoteEnabled) {
+      try {
+        const res = await callRpc('validate_dining_session', { p_table: code, p_token: token });
+        if (!res) return false;
+      } catch {
+        // Fallback cục bộ bên dưới
+      }
+    }
+    const expectedPrefix = `qr-${code.toLowerCase()}`;
+    if (!String(token).toLowerCase().startsWith(expectedPrefix)) {
+      return false;
+    }
+    const created = ensureTableSession(code, false);
     created.token = token;
     sessions[code] = created;
     saveLocalSessions(sessions);
+    return true;
   }
+
+  ensureTableSession(code, false);
   return true;
 }
 
@@ -417,13 +442,87 @@ async function requestPayment(method, tableOverride = '') {
   }
 
   if (typeof setStore === 'function') {
-    setStore('payments', payments);
+    setStore('payments', payments, false, { tableCode });
     setStore('payment', payment, true);
     if (typeof appData !== 'undefined') appData.payments = payments;
   }
 
   return payment;
 }
+
+function recalculatePendingPayment(tableCode) {
+  const code = String(tableCode || '').trim().toUpperCase();
+  if (!code || typeof getStore !== 'function' || typeof setStore !== 'function') return null;
+
+  const payments = getStore('payments', appData?.payments || []);
+  const pending = payments.find(p => String(p.table_code || '').toUpperCase() === code && p.status === 'pending');
+  if (!pending) return null;
+
+  const sessionOrders = (typeof getSessionOrders === 'function' ? getSessionOrders(code) : getStore('orders', []).filter(o => o.table === code && !o.archivedSession))
+    .filter(o => o.status !== 'cancelled');
+
+  const newSubtotal = sessionOrders.reduce((sum, o) => {
+    const items = Array.isArray(o.items) ? o.items : [];
+    const menuItems = getStore('menuItems', appData?.menuItems || []);
+    return sum + items.reduce((s, x) => {
+      const m = menuItems.find(i => i.id === x.menuId);
+      return s + (Number(x.unitPrice || m?.price || 0) * Math.max(1, Number(x.qty) || 1));
+    }, 0);
+  }, 0);
+  const newTotal = newSubtotal > 0 ? newSubtotal + Math.round(newSubtotal * 0.05) : 0;
+
+  if (!sessionOrders.length || newTotal <= 0) {
+    pending.status = 'cancelled';
+    pending.amount = 0;
+    pending.orderIds = [];
+    pending.cancelled_at = new Date().toISOString();
+    setStore('payments', payments, false, { tableCode: code });
+    if (typeof appData !== 'undefined') appData.payments = payments;
+    try { localStorage.removeItem('menumind:payment'); } catch {}
+    return pending;
+  }
+
+  pending.amount = newTotal;
+  pending.orderIds = sessionOrders.map(o => o.id);
+  setStore('payments', payments, false, { tableCode: code });
+  setStore('payment', pending, true);
+  if (typeof appData !== 'undefined') appData.payments = payments;
+  return pending;
+}
+
+async function cancelPendingPayment(tableCode) {
+  const code = String(tableCode || '').trim().toUpperCase();
+  if (!code || typeof getStore !== 'function' || typeof setStore !== 'function') return false;
+  const payments = getStore('payments', appData?.payments || []);
+  const pending = payments.find(p => String(p.table_code || '').toUpperCase() === code && p.status === 'pending');
+  if (!pending) return false;
+  pending.status = 'cancelled';
+  pending.cancelled_at = new Date().toISOString();
+  setStore('payments', payments, false, { tableCode: code });
+  if (typeof appData !== 'undefined') appData.payments = payments;
+  try { localStorage.removeItem('menumind:payment'); } catch {}
+  return true;
+}
+
+async function updatePendingPaymentMethod(tableCode, method) {
+  const code = String(tableCode || '').trim().toUpperCase();
+  if (!['cash', 'card', 'bank_transfer'].includes(method)) {
+    throw new Error('Phương thức thanh toán không hợp lệ');
+  }
+  const payments = getStore('payments', appData?.payments || []);
+  const pending = payments.find(p => String(p.table_code || '').toUpperCase() === code && p.status === 'pending');
+  if (!pending) throw new Error('Không tìm thấy yêu cầu thanh toán đang chờ');
+  pending.method = method;
+  pending.updated_at = new Date().toISOString();
+  setStore('payments', payments, false, { tableCode: code });
+  setStore('payment', pending, true);
+  if (typeof appData !== 'undefined') appData.payments = payments;
+  return pending;
+}
+
+window.recalculatePendingPayment = recalculatePendingPayment;
+window.cancelPendingPayment = cancelPendingPayment;
+window.updatePendingPaymentMethod = updatePendingPaymentMethod;
 
 async function loadQrPayment(qr) {
   const tableCode = String(qr?.table || sessionStorage.getItem('menumind:table') || '').trim().toUpperCase();
@@ -459,8 +558,8 @@ async function submitQrFeedback(rating, message, tableOverride = '') {
   if (!numRating || numRating < 1 || numRating > 5) {
     throw new Error('Vui lòng chọn số sao từ 1 đến 5');
   }
-  if (cleanText.length < 8) {
-    throw new Error('Nội dung phản hồi phải có ít nhất 8 ký tự');
+  if (cleanText.length < 4) {
+    throw new Error('Nội dung phản hồi cần ít nhất 4 ký tự');
   }
 
   const sessions = getLocalSessions();
@@ -472,7 +571,7 @@ async function submitQrFeedback(rating, message, tableOverride = '') {
     table: tableCode,
     dining_session_id: session.id,
     rating: numRating,
-    text: cleanText,
+    text: cleanText.slice(0, 500),
     theme: classifyFeedbackTheme(cleanText, numRating),
     status: 'new',
     createdAt: new Date().toISOString()
@@ -488,19 +587,21 @@ async function submitQrFeedback(rating, message, tableOverride = '') {
 }
 
 async function createOrderRemote(order) {
-  const auth = typeof getAuthSession === 'function' ? getAuthSession() : null;
   const qr = typeof getQrSession === 'function' ? getQrSession() : null;
-  if (remoteEnabled && isRealAuthToken(auth?.accessToken) && qr?.token) {
+  const token = qr?.token || getLocalSessions()[order.table]?.token || '';
+  if (remoteEnabled && token) {
     try {
       await callRpc('place_qr_order', {
         p_table: order.table,
-        p_token: qr.token,
+        p_token: token,
         p_order_id: order.id,
         p_items: order.items,
         p_total: order.total,
         p_note: order.note
       });
+      order._remoteSynced = true;
     } catch (e) {
+      order._remoteSynced = false;
       console.warn('Lưu đơn ở chế độ thời gian thực cục bộ:', e.message);
     }
   }
@@ -557,18 +658,25 @@ async function createTableRemote(table) {
 
 async function confirmPaymentRemote(paymentId) {
   const auth = typeof getAuthSession === 'function' ? getAuthSession() : null;
-  if (remoteEnabled && isRealAuthToken(auth?.accessToken)) {
-    try {
-      await callRpc('confirm_payment', { p_payment_id: paymentId }, auth.accessToken);
-    } catch (e) {
-      console.warn('Xác nhận thanh toán cục bộ:', e.message);
-    }
-  }
 
   if (typeof getStore === 'function' && typeof setStore === 'function') {
     const payments = getStore('payments', appData?.payments || []);
     const payment = payments.find(item => item.id === paymentId);
     if (!payment) throw new Error('Không tìm thấy yêu cầu thanh toán');
+    if (payment.status === 'paid') {
+      throw new Error('Hóa đơn này đã được xác nhận thanh toán trước đó');
+    }
+    if (payment.status !== 'pending') {
+      throw new Error('Yêu cầu thanh toán này không còn hiệu lực');
+    }
+
+    if (remoteEnabled && isRealAuthToken(auth?.accessToken)) {
+      try {
+        await callRpc('confirm_payment', { p_payment_id: paymentId }, auth.accessToken);
+      } catch (e) {
+        console.warn('Xác nhận thanh toán cục bộ:', e.message);
+      }
+    }
 
     const tableCode = String(payment.table_code || '').toUpperCase();
     const sessions = getLocalSessions();
@@ -602,7 +710,7 @@ async function confirmPaymentRemote(paymentId) {
         }
       });
       payment.orderIds = Array.from(settledOrderIds);
-      setStore('orders', orders);
+      setStore('orders', orders, false, { tableCode });
       if (typeof appData !== 'undefined') appData.orders = orders;
 
       if (sessions[tableCode]) {
@@ -615,7 +723,7 @@ async function confirmPaymentRemote(paymentId) {
       const targetTable = tables.find(t => t.id === tableCode);
       if (targetTable) {
         targetTable.status = 'cleaning';
-        setStore('tables', tables);
+        setStore('tables', tables, false, { tableCode });
         if (typeof appData !== 'undefined') appData.tables = tables;
       }
 
@@ -624,14 +732,16 @@ async function confirmPaymentRemote(paymentId) {
 
     payment.status = 'paid';
     payment.paid_at = new Date().toISOString();
-    setStore('payments', payments);
+    payment.confirmed_by = auth?.staff?.name || auth?.staff?.email || 'Thu ngân';
+    payment.confirmed_by_id = auth?.staff?.id || null;
+    setStore('payments', payments, false, { tableCode });
     if (typeof appData !== 'undefined') appData.payments = payments;
   }
   return true;
 }
 
 // ==========================================================================
-// TẢI ẢNH MÓN ĂN (HỖ TRỢ DATA URL CỤC BỘ & SUPABASE STORAGE)
+// TẢI ẢNH MÓN ĂN (HỖ TRỢ DATA URL NÉN CỤC BỘ & SUPABASE STORAGE)
 // ==========================================================================
 
 const MENU_IMAGE_BUCKET = 'menu-images';
@@ -654,6 +764,35 @@ function readFileAsDataUrl(file) {
     reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh'));
     reader.readAsDataURL(file);
+  });
+}
+
+async function compressImageToDataUrl(file, maxWidth = 720, quality = 0.78) {
+  const rawDataUrl = await readFileAsDataUrl(file);
+  if (typeof Image === 'undefined' || typeof document === 'undefined' || typeof document.createElement !== 'function') {
+    return rawDataUrl;
+  }
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, maxWidth / Math.max(1, img.width));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext?.('2d');
+        if (!ctx) return resolve(rawDataUrl);
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', quality);
+        resolve(compressed && compressed.length < rawDataUrl.length ? compressed : rawDataUrl);
+      } catch {
+        resolve(rawDataUrl);
+      }
+    };
+    img.onerror = () => resolve(rawDataUrl);
+    img.src = rawDataUrl;
   });
 }
 
@@ -681,11 +820,11 @@ async function uploadMenuImage(file, itemId) {
         };
       }
     } catch (e) {
-      console.warn('Sử dụng DataURL cục bộ cho ảnh món ăn:', e.message);
+      console.warn('Sử dụng DataURL nén cục bộ cho ảnh món ăn:', e.message);
     }
   }
 
-  const dataUrl = await readFileAsDataUrl(file);
+  const dataUrl = await compressImageToDataUrl(file, 720, 0.78);
   return {
     objectName,
     publicUrl: dataUrl

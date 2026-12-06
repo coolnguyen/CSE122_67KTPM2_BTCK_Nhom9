@@ -129,27 +129,36 @@
                         <label for="setting-lang">Ngôn ngữ hệ thống</label>
                         <select name="language" id="setting-lang">
                             <option value="vi">Tiếng Việt</option>
-                            <option value="en">English</option>
+                            <option value="en" disabled>English (Sắp ra mắt)</option>
                         </select>
                     </div>
                 </section>
 
                 <!-- ========================================================== -->
                 <!-- VÙNG 5: HÀNH ĐỘNG LƯU & VÙNG NGUY HIỂM (DANGER ZONE)        -->
-                <!-- Chức năng: Lưu cấu hình & Khôi phục mặc định với xác nhận   -->
+                <!-- Chức năng: Lưu cấu hình & Khôi phục tách biệt an toàn       -->
                 <!-- ========================================================== -->
                 <div class="settings-actions">
                     <button class="button primary" id="btn-save-settings" type="submit">Lưu cài đặt</button>
+                    <span id="settings-unsaved-note" class="fine-print" hidden>Có thay đổi chưa được lưu</span>
                 </div>
 
                 <section class="surface danger-zone">
-                    <div class="section-title compact">
+                    <div class="section-title compact" style="margin-block-end:16px;">
                         <div>
-                            <p class="kicker">Vùng nguy hiểm</p>
-                            <h2>Khôi phục mặc định ban đầu</h2>
-                            <p class="fine-print">Thao tác này sẽ đặt lại tên nhà hàng, số điện thoại và toàn bộ tùy chọn hiển thị về giá trị ban đầu của hệ thống.</p>
+                            <p class="kicker">Đặt lại hiển thị (An toàn)</p>
+                            <h2>Đặt lại cài đặt cấu hình</h2>
+                            <p class="fine-print">Chỉ đặt lại tên quán, số điện thoại, tiền tệ và tùy chọn hiển thị về mặc định. Giữ nguyên toàn bộ đơn hàng, bàn ăn, thực đơn và nhân sự.</p>
                         </div>
-                        <button type="button" class="button quiet danger-text" id="btn-reset-defaults">Đặt lại toàn bộ</button>
+                        <button type="button" class="button quiet" id="btn-reset-settings">Đặt lại cài đặt</button>
+                    </div>
+                    <div class="section-title compact" style="padding-top:16px;border-top:1px dashed var(--line);">
+                        <div>
+                            <p class="kicker">Vùng nguy hiểm · Xóa dữ liệu ca hiện tại</p>
+                            <h2>Khôi phục dữ liệu mẫu nhà hàng</h2>
+                            <p class="fine-print">Xóa toàn bộ đơn hàng, lịch sử thanh toán, phản hồi và trạng thái bàn hiện tại trên trình duyệt để nạp lại bộ dữ liệu mẫu ban đầu.</p>
+                        </div>
+                        <button type="button" class="button danger" id="btn-reset-defaults">Khôi phục dữ liệu mẫu</button>
                     </div>
                 </section>
             </form>

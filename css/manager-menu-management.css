@@ -120,11 +120,13 @@
   align-items: center;
   gap: 12px;
   min-width: 220px;
+  overflow-wrap: anywhere;
 }
 
 .table-title > div {
   display: grid;
   gap: 2px;
+  min-width: 0;
 }
 
 .table-title strong {
@@ -135,6 +137,26 @@
 .table-title small {
   font-size: 0.72rem;
   color: var(--muted);
+}
+
+.checkbox-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm, 8px);
+  background: var(--paper);
+  font-size: .85rem;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.checkbox-field input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--leaf);
 }
 
 .tiny-food {
@@ -184,7 +206,7 @@
   padding: 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm, 8px);
-  background: #f8fafc;
+  background: var(--surface-alt, #f8fafc);
 }
 
 .image-upload-preview[hidden] {
@@ -232,6 +254,10 @@
 
 /* Responsive & Mobile Card Layout */
 @media (max-width: 768px) {
+  .table-title {
+    min-width: 0;
+  }
+
   .table-tools {
     align-items: stretch;
     flex-direction: column;
@@ -276,11 +302,12 @@
 
   .responsive-table td {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 16px;
+    gap: 10px 16px;
     padding: 8px 0;
-    border-bottom: 1px dashed rgba(0, 0, 0, 0.06);
+    border-bottom: 1px dashed var(--line);
   }
 
   .responsive-table td:last-child {

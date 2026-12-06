@@ -5,14 +5,6 @@
  * ============================================================================
  */
 
-function debounce(fn, delay = 300) {
-  let timer;
-  return function (...args) {
-    clearTimeout(timer);
-    timer = setTimeout(() => fn.apply(this, args), delay);
-  };
-}
-
 function getMenuItems() {
   return getStore('menuItems', appData.menuItems || []);
 }
@@ -27,7 +19,7 @@ function renderMenuTableRows(items) {
           </span>
           <div>
             <strong>${escapeHtml(item.name)}</strong>
-            <small>${item.time || 15} phút · ★ ${item.rating || '5.0'}${item.spicy ? ' · ' + '🌶️'.repeat(item.spicy) : ''}</small>
+            <small>${item.time || 15} phút · ★ ${item.rating || '5.0'}${item.vegetarian ? ' · 🌱 Chay' : ''}${item.spicy ? ' · ' + '🌶️'.repeat(Math.min(3, item.spicy)) : ''}</small>
           </div>
         </div>
       </td>
@@ -36,7 +28,7 @@ function renderMenuTableRows(items) {
       <td data-label="Lượt gọi">${item.orders || 0}</td>
       <td data-label="Trạng thái">${badge(item.available ? 'active' : 'inactive')}</td>
       <td data-label="Thao tác">
-        <div style="display:inline-flex;gap:10px;align-items:center;">
+        <div style="display:inline-flex;gap:10px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="link-button" data-edit-dish="${escapeHtml(item.id)}">Sửa</button>
           <button 
             type="button"
@@ -120,11 +112,15 @@ function openDishModal(dish = null) {
   const priceInput = document.querySelector('#dish-price');
   const timeInput = document.querySelector('#dish-prep-time');
   const spicyInput = document.querySelector('#dish-spicy-level');
+  const vegInput = document.querySelector('#dish-vegetarian');
   const descInput = document.querySelector('#dish-description');
   const preview = document.querySelector('#dish-image-preview');
+  const errBox = document.querySelector('#dish-dialog-error');
 
   if (!dialog || !form) return;
   form.reset();
+  if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
+  form.querySelectorAll('[aria-invalid]').forEach(el => el.removeAttribute('aria-invalid'));
   document.querySelectorAll('.field-error').forEach(el => {
     el.textContent = '';
     el.classList.remove('active');
@@ -138,33 +134,38 @@ function openDishModal(dish = null) {
     if (catInput) catInput.value = dish.category || 'Món chính';
     if (priceInput) priceInput.value = dish.price || 10000;
     if (timeInput) timeInput.value = dish.time || 15;
-    if (spicyInput) spicyInput.value = String(dish.spicy || 0);
+    if (spicyInput) spicyInput.value = String(Math.min(3, Math.max(0, Number(dish.spicy || 0))));
+    if (vegInput) vegInput.checked = Boolean(dish.vegetarian);
     if (descInput) descInput.value = dish.description || '';
   } else {
     if (title) title.textContent = 'Thêm món mới';
     if (editIdInput) editIdInput.value = '';
+    if (vegInput) vegInput.checked = false;
   }
 
   openDialogSafe(dialog);
 }
 
-const debouncedMenuSearch = debounce(() => {
-  applyMenuFilters();
-}, 220);
+const debouncedManagerMenuSearch = typeof debounce === 'function'
+  ? debounce(() => applyMenuFilters(), 220)
+  : () => applyMenuFilters();
 
 document.addEventListener('input', e => {
   if (e.target.id === 'manager-menu-search') {
-    debouncedMenuSearch();
+    debouncedManagerMenuSearch();
   }
   if (e.target.id === 'dish-name') {
+    e.target.removeAttribute('aria-invalid');
     const err = document.querySelector('#err-dish-name');
     if (err) { err.textContent = ''; err.classList.remove('active'); }
   }
   if (e.target.id === 'dish-price') {
+    e.target.removeAttribute('aria-invalid');
     const err = document.querySelector('#err-dish-price');
     if (err) { err.textContent = ''; err.classList.remove('active'); }
   }
   if (e.target.id === 'dish-description') {
+    e.target.removeAttribute('aria-invalid');
     const err = document.querySelector('#err-dish-desc');
     if (err) { err.textContent = ''; err.classList.remove('active'); }
   }
@@ -173,6 +174,13 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'manager-menu-category-filter' || e.target.id === 'manager-menu-status-filter') {
     applyMenuFilters();
+  }
+
+  if (e.target.id === 'dish-category') {
+    const vegInput = document.querySelector('#dish-vegetarian');
+    if (vegInput && e.target.value === 'Món chay') {
+      vegInput.checked = true;
+    }
   }
 
   if (e.target.id === 'dish-image') {
@@ -199,6 +207,20 @@ document.addEventListener('change', e => {
     }
   }
 });
+
+function setDishAvailability(dishId, available) {
+  const items = getMenuItems();
+  const item = items.find(x => x.id === dishId);
+  if (!item) return null;
+  item.available = Boolean(available);
+  setStore('menuItems', items);
+  appData.menuItems = items;
+  applyMenuFilters();
+  if (typeof updateMenuRemote === 'function') {
+    updateMenuRemote(item).catch(console.warn);
+  }
+  return item;
+}
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -229,21 +251,23 @@ document.addEventListener('click', e => {
   }
 
   if (b.dataset.toggleDish) {
+    const dishId = b.dataset.toggleDish;
     const items = getMenuItems();
-    const item = items.find(x => x.id === b.dataset.toggleDish);
+    const item = items.find(x => x.id === dishId);
     if (!item) return;
 
-    item.available = !item.available;
-    setStore('menuItems', items);
-    appData.menuItems = items;
-    applyMenuFilters();
+    const prevAvailable = Boolean(item.available);
+    setDishAvailability(dishId, !prevAvailable);
 
-    const actionText = item.available ? 'Mở bán lại' : 'Tạm ẩn';
-    toast(`Đã ${actionText.toLowerCase()} món "${item.name}"`);
-
-    if (typeof updateMenuRemote === 'function') {
-      updateMenuRemote(item).catch(console.warn);
-    }
+    const actionText = !prevAvailable ? 'mở bán lại' : 'tạm ẩn';
+    toast(`Đã ${actionText} món "${item.name}"`, {
+      tone: 'info',
+      actionLabel: 'Hoàn tác',
+      onAction: () => {
+        setDishAvailability(dishId, prevAvailable);
+        toast(`Đã hoàn tác trạng thái món "${item.name}"`);
+      }
+    });
   }
 });
 
@@ -257,42 +281,53 @@ document.addEventListener('submit', async e => {
   const name = String(fd.get('name') || '').trim();
   const category = String(fd.get('category') || 'Món chính');
   const price = parseInt(fd.get('price'), 10);
-  const prepTime = Math.max(1, parseInt(fd.get('time'), 10) || 15);
-  const spicyLevel = Math.max(0, parseInt(fd.get('spicy'), 10) || 0);
+  const prepTime = Math.min(180, Math.max(1, parseInt(fd.get('time'), 10) || 15));
+  const spicyLevel = Math.min(3, Math.max(0, parseInt(fd.get('spicy'), 10) || 0));
+  const vegetarian = fd.has('vegetarian');
   const description = String(fd.get('description') || '').trim();
   const file = fd.get('image');
 
+  const nameInput = document.querySelector('#dish-name');
+  const priceInput = document.querySelector('#dish-price');
+  const descInput = document.querySelector('#dish-description');
   const errName = document.querySelector('#err-dish-name');
   const errPrice = document.querySelector('#err-dish-price');
   const errDesc = document.querySelector('#err-dish-desc');
+  const errBox = document.querySelector('#dish-dialog-error');
+  if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
 
-  let isValid = true;
+  let firstInvalid = null;
 
   if (!name || name.length < 3) {
-    if (errName) {
-      errName.textContent = 'Tên món ăn phải có ít nhất 3 ký tự.';
-      errName.classList.add('active');
-    }
-    isValid = false;
+    if (errName) { errName.textContent = 'Tên món ăn phải có ít nhất 3 ký tự.'; errName.classList.add('active'); }
+    nameInput?.setAttribute('aria-invalid', 'true');
+    firstInvalid = firstInvalid || nameInput;
   }
 
-  if (isNaN(price) || price < 10000) {
-    if (errPrice) {
-      errPrice.textContent = 'Giá bán phải tối thiểu 10.000₫.';
-      errPrice.classList.add('active');
-    }
-    isValid = false;
+  if (isNaN(price) || price < 1000 || price > 50000000) {
+    if (errPrice) { errPrice.textContent = 'Giá bán hợp lệ từ 1.000₫ đến 50.000.000₫.'; errPrice.classList.add('active'); }
+    priceInput?.setAttribute('aria-invalid', 'true');
+    firstInvalid = firstInvalid || priceInput;
   }
 
   if (!description || description.length < 10) {
-    if (errDesc) {
-      errDesc.textContent = 'Mô tả món ăn phải có ít nhất 10 ký tự.';
-      errDesc.classList.add('active');
-    }
-    isValid = false;
+    if (errDesc) { errDesc.textContent = 'Mô tả món ăn phải có ít nhất 10 ký tự.'; errDesc.classList.add('active'); }
+    descInput?.setAttribute('aria-invalid', 'true');
+    firstInvalid = firstInvalid || descInput;
   }
 
-  if (!isValid) return;
+  const items = getMenuItems();
+  const dup = items.find(x => x.id !== editId && String(x.name || '').trim().toLowerCase() === name.toLowerCase());
+  if (dup && !firstInvalid) {
+    if (errName) { errName.textContent = `Món "${name}" đã tồn tại trong thực đơn.`; errName.classList.add('active'); }
+    nameInput?.setAttribute('aria-invalid', 'true');
+    firstInvalid = nameInput;
+  }
+
+  if (firstInvalid) {
+    firstInvalid.focus();
+    return;
+  }
 
   const submitButton = document.querySelector('#btn-save-dish');
   if (submitButton) {
@@ -301,7 +336,6 @@ document.addEventListener('submit', async e => {
   }
 
   try {
-    const items = getMenuItems();
     const id = editId || uid('m');
     const existingItem = editId ? items.find(x => x.id === editId) : null;
 
@@ -318,11 +352,11 @@ document.addEventListener('submit', async e => {
       existingItem.price = price;
       existingItem.time = prepTime;
       existingItem.spicy = spicyLevel;
-      existingItem.vegetarian = category === 'Món chay' || existingItem.vegetarian;
+      existingItem.vegetarian = vegetarian;
       existingItem.image = imagePath;
       existingItem.description = description;
       if (typeof updateMenuRemote === 'function') {
-        updateMenuRemote(existingItem).catch(console.warn);
+        await updateMenuRemote(existingItem).catch(console.warn);
       }
     } else {
       const newDish = {
@@ -332,7 +366,7 @@ document.addEventListener('submit', async e => {
         price,
         time: prepTime,
         spicy: spicyLevel,
-        vegetarian: category === 'Món chay',
+        vegetarian,
         available: true,
         rating: 5.0,
         orders: 0,
@@ -341,10 +375,16 @@ document.addEventListener('submit', async e => {
         description,
         tags: ['mới', category.toLowerCase()]
       };
+      if (typeof createMenuItemRemote === 'function') {
+        await createMenuItemRemote(newDish).catch(console.warn);
+      }
       items.unshift(newDish);
     }
 
-    setStore('menuItems', items);
+    const saved = setStore('menuItems', items);
+    if (!saved) {
+      throw new Error('Dung lượng lưu trữ trình duyệt đã đầy. Hãy thử chọn ảnh nhẹ hơn.');
+    }
     appData.menuItems = items;
 
     closeDialogSafe(document.querySelector('#dish-dialog'));
@@ -355,6 +395,10 @@ document.addEventListener('submit', async e => {
     applyMenuFilters();
     toast(existingItem ? `Đã cập nhật món "${name}"` : `Đã thêm món "${name}" vào thực đơn`);
   } catch (error) {
+    if (errBox) {
+      errBox.textContent = error.message || 'Không thể lưu món.';
+      errBox.hidden = false;
+    }
     toast(`Không thể lưu món: ${error.message}`, 'error');
   } finally {
     if (submitButton) {

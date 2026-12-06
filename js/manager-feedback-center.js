@@ -91,6 +91,27 @@ function feedbackPage() {
   if (negPct) negPct.textContent = `${needsImprovement}%`;
   if (negBar) negBar.style.width = `${needsImprovement}%`;
   if (listEl) listEl.innerHTML = items;
+  renderSavedInsightsLog();
+}
+
+function renderSavedInsightsLog() {
+  const container = document.querySelector('#saved-insights-log');
+  if (!container) return;
+  const log = getStore('aiDecisionsLog', []);
+  if (!Array.isArray(log) || !log.length) {
+    container.innerHTML = '';
+    return;
+  }
+  container.innerHTML = `
+    <h3>Insight đã lưu gần đây (${log.length})</h3>
+    ${log.slice(0, 3).map(entry => `
+      <div class="saved-insight-item">
+        <strong>${escapeHtml(entry.goal || 'Phân tích chủ đề')}</strong>
+        <span>${escapeHtml(entry.proposal || '')}</span>
+        <small>${entry.savedAt ? new Date(entry.savedAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : ''}</small>
+      </div>
+    `).join('')}
+  `;
 }
 
 function runThemeAI(form) {
@@ -123,9 +144,8 @@ function runThemeAI(form) {
   if (goal.length < 10) {
     el.innerHTML = `
       <div class="ai-warning" role="alert">
-        <span class="confidence low">Độ tin cậy thấp: <strong>32%</strong></span>
-        <strong>Yêu cầu quá ngắn để AI phân tích chính xác</strong>
-        <p>Mục tiêu phân tích cần ít nhất 10 ký tự. Bạn có thể chọn một trong các gợi ý dưới đây:</p>
+        <strong>Mục tiêu phân tích cần cụ thể hơn (tối thiểu 10 ký tự)</strong>
+        <p>Bạn có thể chọn nhanh một gợi ý dưới đây để AI phân tích ngay:</p>
         <div class="prompt-chips">
           <button type="button" data-prompt="Tìm vấn đề phục vụ giờ cao điểm">Vấn đề phục vụ</button>
           <button type="button" data-prompt="Tìm món ăn cần cải thiện hương vị">Món cần cải thiện</button>
@@ -193,8 +213,20 @@ function runThemeAI(form) {
         </div>
       </article>
     `;
-  }, 550);
+  }, 450);
 }
+
+document.addEventListener('input', e => {
+  if (e.target.id === 'reply-message') {
+    e.target.removeAttribute('aria-invalid');
+    const err = document.querySelector('#reply-inline-error');
+    if (err) err.hidden = true;
+    const id = document.querySelector('#reply-feedback-id')?.value;
+    if (id && typeof draftStore !== 'undefined') {
+      draftStore.set(`reply-draft:${id}`, e.target.value);
+    }
+  }
+});
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -212,6 +244,7 @@ document.addEventListener('click', e => {
     const messageInput = document.querySelector('#reply-message');
     if (messageInput) {
       messageInput.value = b.dataset.replyTemplate;
+      messageInput.dispatchEvent(new Event('input', { bubbles: true }));
       messageInput.focus();
     }
   }
@@ -219,15 +252,26 @@ document.addEventListener('click', e => {
   const action = b.dataset.action;
 
   if (action === 'save-theme') {
-    const textProposal = document.querySelector('#ai-theme-copy')?.value || '';
+    const textProposal = document.querySelector('#ai-theme-copy')?.value?.trim() || '';
+    const goal = document.querySelector('#theme-goal')?.value?.trim() || 'Phân tích chủ đề';
+    if (!textProposal) {
+      toast('Nội dung đề xuất đang trống', 'error');
+      return;
+    }
     const decision = {
+      id: uid('ai'),
       type: 'feedback-theme-extraction',
+      goal,
       proposal: textProposal,
       confidence: '91%',
       savedAt: new Date().toISOString()
     };
-    setStore('aiDecision', decision);
-    toast('Đã lưu kết quả phân tích AI vào hệ thống');
+    setStore('aiDecision', decision, true);
+    const log = getStore('aiDecisionsLog', []);
+    const nextLog = Array.isArray(log) ? [decision, ...log].slice(0, 15) : [decision];
+    setStore('aiDecisionsLog', nextLog, true);
+    renderSavedInsightsLog();
+    toast('Đã lưu insight vào nhật ký phân tích AI');
   }
 
   if (action === 'edit-ai') {
@@ -267,14 +311,18 @@ document.addEventListener('click', e => {
     const starsEl = document.querySelector('#reply-customer-stars');
     const textEl = document.querySelector('#reply-customer-text');
     const messageInput = document.querySelector('#reply-message');
+    const errEl = document.querySelector('#reply-inline-error');
 
     if (dialog && idInput && messageInput) {
+      if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
+      messageInput.removeAttribute('aria-invalid');
       idInput.value = item.id;
       if (tableEl) tableEl.textContent = `Bàn ${item.table || '—'}`;
       const rating = Math.max(1, Math.min(5, Number(item.rating) || 5));
       if (starsEl) starsEl.textContent = '★'.repeat(rating) + '☆'.repeat(5 - rating);
       if (textEl) textEl.textContent = `“${item.text || ''}”`;
-      messageInput.value = item.reply || '';
+      const savedDraft = typeof draftStore !== 'undefined' ? draftStore.get(`reply-draft:${item.id}`, '') : '';
+      messageInput.value = savedDraft || item.reply || '';
       openDialogSafe(dialog);
     }
   }
@@ -290,10 +338,19 @@ document.addEventListener('submit', e => {
     e.preventDefault();
     const form = e.target;
     const id = form.querySelector('#reply-feedback-id')?.value;
-    const replyText = form.querySelector('#reply-message')?.value?.trim();
+    const msgInput = form.querySelector('#reply-message');
+    const errEl = form.querySelector('#reply-inline-error');
+    const replyText = msgInput?.value?.trim() || '';
 
-    if (!id || !replyText) {
-      toast('Vui lòng nhập nội dung phản hồi', 'error');
+    if (!id || replyText.length < 4) {
+      if (errEl) {
+        errEl.textContent = 'Vui lòng nhập nội dung phản hồi ít nhất 4 ký tự trước khi gửi.';
+        errEl.hidden = false;
+      }
+      if (msgInput) {
+        msgInput.setAttribute('aria-invalid', 'true');
+        msgInput.focus();
+      }
       return;
     }
 
@@ -305,6 +362,7 @@ document.addEventListener('submit', e => {
       item.repliedAt = new Date().toISOString();
       setStore('feedback', feedback);
       if (appData) appData.feedback = feedback;
+      if (typeof draftStore !== 'undefined') draftStore.clear(`reply-draft:${id}`);
 
       feedbackPage();
       closeDialogSafe(document.querySelector('#reply-dialog'));

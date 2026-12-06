@@ -49,11 +49,12 @@ function paymentRequestTable(payments, showAction) {
               <td data-label="Số tiền"><strong>${money(payment.amount)}</strong></td>
               <td data-label="Trạng thái">${badge(payment.status)}</td>
               <td data-label="Thao tác">
-                <div style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <div class="payment-actions">
                   <button type="button" class="button small quiet" data-view-receipt="${escapeHtml(payment.id)}" data-payment-table="${escapeHtml(payment.table_code)}">🧾 Hóa đơn</button>
                   ${showAction && payment.status === 'pending'
-                    ? `<button type="button" class="button small primary" data-confirm-payment="${escapeHtml(payment.id)}" data-payment-table="${escapeHtml(payment.table_code)}">✓ Xác nhận đã thu tiền</button>`
-                    : `<span class="payment-completed-time">${payment.paid_at ? `Đã thu lúc ${paymentTime(payment.paid_at)}` : '—'}</span>`
+                    ? `<button type="button" class="button small primary" data-confirm-payment="${escapeHtml(payment.id)}" data-payment-table="${escapeHtml(payment.table_code)}">✓ Xác nhận thu tiền</button>
+                       <button type="button" class="button small danger" data-cancel-payment="${escapeHtml(payment.table_code)}">Hủy yêu cầu</button>`
+                    : `<span class="payment-completed-time">${payment.paid_at ? `Đã thu lúc ${paymentTime(payment.paid_at)}` : '—'}${payment.confirmed_by ? ` · ${escapeHtml(payment.confirmed_by)}` : ''}</span>`
                   }
                 </div>
               </td>
@@ -105,7 +106,32 @@ document.addEventListener('click', async e => {
     return;
   }
 
+  if (b.dataset.cancelPayment) {
+    const table = b.dataset.cancelPayment;
+    const confirmed = typeof confirmAction === 'function'
+      ? await confirmAction({
+          title: `Hủy yêu cầu thanh toán Bàn ${table}`,
+          message: `Hủy yêu cầu thanh toán sẽ mở khóa lại thực đơn để khách tại Bàn ${table} tiếp tục gọi thêm món. Tiếp tục?`,
+          confirmLabel: 'Hủy yêu cầu & Mở khóa',
+          tone: 'danger'
+        })
+      : true;
+    if (!confirmed) return;
+
+    const run = async () => {
+      if (typeof cancelPendingPayment === 'function') {
+        await cancelPendingPayment(table);
+      }
+      managerPaymentsPage();
+      toast(`Đã hủy yêu cầu thanh toán và mở khóa gọi món cho Bàn ${table}`, 'info');
+    };
+    if (typeof withBusyAction === 'function') await withBusyAction(b, run);
+    else await run();
+    return;
+  }
+
   if (b.dataset.confirmPayment) {
+    const paymentId = b.dataset.confirmPayment;
     const table = b.dataset.paymentTable || '';
     const confirmed = typeof confirmAction === 'function'
       ? await confirmAction({
@@ -117,17 +143,18 @@ document.addEventListener('click', async e => {
       : true;
     if (!confirmed) return;
 
-    b.disabled = true;
-    b.textContent = 'Đang xác nhận...';
-    try {
-      await confirmPaymentRemote(b.dataset.confirmPayment);
-      managerPaymentsPage();
-      toast(`Đã xác nhận thu tiền Bàn ${table} → Bàn chuyển sang Đang dọn`);
-    } catch (error) {
-      b.disabled = false;
-      b.textContent = '✓ Xác nhận đã thu tiền';
-      toast(`Không thể xác nhận: ${error.message}`, 'error');
-    }
+    const run = async () => {
+      try {
+        await confirmPaymentRemote(paymentId);
+        managerPaymentsPage();
+        toast(`Đã xác nhận thu tiền Bàn ${table} → Bàn chuyển sang Đang dọn`);
+      } catch (error) {
+        managerPaymentsPage();
+        toast(`Không thể xác nhận: ${error.message}`, 'error');
+      }
+    };
+    if (typeof withBusyAction === 'function') await withBusyAction(b, run, { busyLabel: 'Đang xác nhận...' });
+    else await run();
     return;
   }
 

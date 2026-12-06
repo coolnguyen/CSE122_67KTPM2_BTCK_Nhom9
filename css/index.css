@@ -95,12 +95,19 @@
   position: absolute;
   z-index: 2;
   display: grid;
+  gap: 2px;
   padding: 13px 16px;
   border: 1px solid rgba(16, 42, 43, .12);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, .92);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .94);
   color: #102a2b;
   box-shadow: var(--shadow);
+  transition: transform .15s ease, border-color .15s ease;
+}
+
+a.pulse-card:hover {
+  border-color: var(--leaf);
+  transform: translateY(-2px);
 }
 
 .pulse-card.top {
@@ -118,11 +125,22 @@
 }
 
 .pulse-card strong {
-  font-size: .75rem;
+  font-size: .8rem;
 }
 
 .pulse-card small {
-  font-size: .65rem;
+  font-size: .7rem;
+  color: #3f5251;
+}
+
+[data-theme="dark"] .pulse-card {
+  background: rgba(22, 36, 37, .94);
+  border-color: rgba(255, 255, 255, .14);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .pulse-card small {
+  color: var(--muted);
 }
 
 .table-section {
@@ -155,7 +173,7 @@
 
 .metric-strip span {
   color: var(--muted);
-  font-size: .68rem;
+  font-size: .72rem;
 }
 
 .metric-strip strong {
@@ -167,9 +185,10 @@
 }
 
 .metric-strip em {
-  color: #32805d;
-  font-size: .66rem;
+  color: var(--leaf);
+  font-size: .7rem;
   font-style: normal;
+  font-weight: 600;
 }
 
 .metric-strip .warm,
@@ -235,6 +254,10 @@
   opacity: .75;
 }
 
+.home-table-card.payment-locked {
+  border-block-start-color: var(--citrus);
+}
+
 .home-table-card header {
   display: flex;
   align-items: center;
@@ -248,13 +271,16 @@
 
 .home-table-meta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 6px;
   color: var(--muted);
-  font-size: .74rem;
+  font-size: .76rem;
 }
 
 .home-table-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-block-start: 4px;
 }
@@ -294,7 +320,7 @@
   }
 
   .hero-copy h1 {
-    font-size: clamp(2.7rem, 15vw, 4.2rem);
+    font-size: clamp(2.4rem, 11vw, 3.8rem);
   }
 
   .quick-facts {
@@ -331,12 +357,16 @@
     grid-template-columns: 1fr 1fr;
   }
 
-  .metric-strip>div:nth-child(2) {
+  .metric-strip>div:nth-child(2n) {
     border-inline-end: 0;
   }
 
   .metric-strip>div {
     border-block-end: 1px solid var(--line);
+  }
+
+  .metric-strip>div:nth-last-child(-n+2) {
+    border-block-end: 0;
   }
 
   .home-table-grid {

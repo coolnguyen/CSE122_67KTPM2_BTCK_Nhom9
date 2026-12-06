@@ -105,9 +105,10 @@
                 </div>
                 <form id="add-dish-form" class="dialog-body" novalidate>
                     <input type="hidden" id="edit-dish-id" name="editId" value="">
+                    <div id="dish-dialog-error" class="modal-inline-error" hidden role="alert"></div>
                     <div class="form-field">
                         <label for="dish-name">Tên món <span class="required" aria-hidden="true">*</span></label>
-                        <input id="dish-name" name="name" required minlength="3" placeholder="Ví dụ: Cá hồi áp chảo sốt bơ" aria-describedby="err-dish-name">
+                        <input id="dish-name" name="name" required minlength="3" maxlength="80" placeholder="Ví dụ: Cá hồi áp chảo sốt bơ" aria-describedby="err-dish-name">
                         <span class="field-error" id="err-dish-name" role="alert"></span>
                     </div>
 
@@ -125,7 +126,7 @@
                         </div>
                         <div class="form-field">
                             <label for="dish-price">Giá bán (₫) <span class="required" aria-hidden="true">*</span></label>
-                            <input id="dish-price" name="price" type="number" min="10000" step="1000" placeholder="Ví dụ: 129000" required aria-describedby="err-dish-price">
+                            <input id="dish-price" name="price" type="number" min="1000" max="50000000" step="1000" placeholder="Ví dụ: 129000" required aria-describedby="err-dish-price">
                             <span class="field-error" id="err-dish-price" role="alert"></span>
                         </div>
                     </div>
@@ -133,7 +134,7 @@
                     <div class="form-grid">
                         <div class="form-field">
                             <label for="dish-prep-time">Thời gian chuẩn bị (phút)</label>
-                            <input id="dish-prep-time" name="time" type="number" min="1" max="60" value="15">
+                            <input id="dish-prep-time" name="time" type="number" min="1" max="180" value="15">
                         </div>
                         <div class="form-field">
                             <label for="dish-spicy-level">Độ cay</label>
@@ -141,14 +142,20 @@
                                 <option value="0">Không cay</option>
                                 <option value="1">Hơi cay (🌶️)</option>
                                 <option value="2">Cay vừa (🌶️🌶️)</option>
+                                <option value="3">Cay nhiều (🌶️🌶️🌶️)</option>
                             </select>
                         </div>
                     </div>
 
+                    <label class="checkbox-field" for="dish-vegetarian">
+                        <input id="dish-vegetarian" name="vegetarian" type="checkbox">
+                        <span>🌱 Món thuần chay (hiển thị nhãn Chay &amp; hỗ trợ lọc AI)</span>
+                    </label>
+
                     <div class="form-field dish-image-field">
                         <label for="dish-image">Ảnh món ăn</label>
                         <input id="dish-image" name="image" type="file" accept="image/jpeg,image/png,image/webp">
-                        <small>JPG, PNG hoặc WebP · tối đa 5 MB. Nếu để trống hệ thống giữ ảnh hiện tại hoặc mặc định.</small>
+                        <small>JPG, PNG hoặc WebP · tự động tối ưu dung lượng khi lưu. Để trống để giữ ảnh hiện tại.</small>
                     </div>
 
                     <figure id="dish-image-preview" class="image-upload-preview" hidden>
@@ -158,7 +165,7 @@
 
                     <div class="form-field">
                         <label for="dish-description">Mô tả món ăn <span class="required" aria-hidden="true">*</span></label>
-                        <textarea id="dish-description" name="description" rows="3" minlength="10" placeholder="Thành phần, hương vị và lưu ý món..." required aria-describedby="err-dish-desc"></textarea>
+                        <textarea id="dish-description" name="description" rows="3" minlength="10" maxlength="300" placeholder="Thành phần, hương vị và lưu ý món..." required aria-describedby="err-dish-desc"></textarea>
                         <span class="field-error" id="err-dish-desc" role="alert"></span>
                     </div>
 

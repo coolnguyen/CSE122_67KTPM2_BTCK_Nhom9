@@ -148,7 +148,11 @@ function createRuntimeSandbox(page = 'menu') {
 
   const sandbox = {
     console,
-    setTimeout,
+    setTimeout: (fn, ms, ...args) => {
+      const t = setTimeout(fn, ms, ...args);
+      if (t && typeof t.unref === 'function') t.unref();
+      return t;
+    },
     clearTimeout,
     setInterval: () => 1,
     clearInterval: () => {},
@@ -401,6 +405,132 @@ async function runAllTests() {
       target: { closest: () => ({ hasAttribute: attr => attr === 'data-confirm-ok' }) }
     });
     assert.strictEqual(await okPromise, true, 'Khi bấm Xác nhận trên confirmAction, Promise phải trả về true');
+  });
+
+  await test('9. [Gen 2] Bảo mật validateQrSession: từ chối token sai, phiên đã đóng & bàn đang dọn', async () => {
+    const sb = createRuntimeSandbox('menu');
+    await vm.runInContext(`bootPage(() => {})`, sb);
+    const qr = await vm.runInContext(`createQrSession('A01')`, sb);
+
+    const valid = await vm.runInContext(`validateQrSession('A01', ${JSON.stringify(qr.token)})`, sb);
+    assert.strictEqual(valid, true, 'Token hợp lệ phải được chấp nhận');
+
+    const bad = await vm.runInContext(`validateQrSession('A01', 'fake-token-xyz')`, sb);
+    assert.strictEqual(bad, false, 'Token sai không được chấp nhận hoặc ghi đè phiên hiện hành');
+
+    const stillStored = vm.runInContext(`getLocalSessions()['A01']?.token`, sb);
+    assert.strictEqual(stillStored, qr.token, 'Token gốc của phiên A01 không được bị ghi đè bởi kẻ giả mạo');
+
+    await vm.runInContext(`closeQrSession('A01')`, sb);
+    const closed = await vm.runInContext(`validateQrSession('A01', ${JSON.stringify(qr.token)})`, sb);
+    assert.strictEqual(closed, false, 'Phiên QR sau khi closeQrSession phải bị từ chối');
+  });
+
+  await test('10. [Gen 2] Đối soát giỏ món: phát hiện món tạm hết, đổi giá & trần 10 phần xuyên biến thể ghi chú', async () => {
+    const sb = createRuntimeSandbox('cart');
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    vm.runInContext(`
+      setActiveTable('A03');
+      addToCart('m01', 6, 'ít cay');
+      addToCart('m01', 4, 'không hành');
+    `, sb);
+    const overVariants = vm.runInContext(`addToCart('m01', 1, 'thêm sốt')`, sb);
+    assert.strictEqual(overVariants, false, 'Tổng số lượng cùng 1 món trên nhiều dòng ghi chú không được vượt 10');
+
+    // Quản lý tạm ẩn m01 và đổi giá m02
+    vm.runInContext(`
+      addToCart('m02', 1, '');
+      const items = getStore('menuItems', []);
+      const m01 = items.find(x => x.id === 'm01');
+      const m02 = items.find(x => x.id === 'm02');
+      if (m01) m01.available = false;
+      if (m02) m02.price = Number(m02.price) + 25000;
+      setStore('menuItems', items);
+    `, sb);
+
+    const rec = vm.runInContext(`reconcileTableCart('A03')`, sb);
+    assert.strictEqual(rec.unavailableItems.length, 2, 'Phải phát hiện cả 2 dòng m01 tạm hết');
+    assert.strictEqual(rec.priceChangedItems.length, 1, 'Phải phát hiện m02 vừa thay đổi giá');
+
+    const removed = vm.runInContext(`purgeUnavailableCartItems('A03')`, sb);
+    assert.strictEqual(removed, 2);
+    vm.runInContext(`acknowledgeCartPriceChanges('A03')`, sb);
+    const recAfter = vm.runInContext(`reconcileTableCart('A03')`, sb);
+    assert.strictEqual(recAfter.unavailableItems.length, 0);
+    assert.strictEqual(recAfter.priceChangedItems.length, 0);
+  });
+
+  await test('11. [Gen 2] Tài chính toàn vẹn: hủy/đổi phương thức phiếu chờ, tính lại tiền & chặn xác nhận thu 2 lần', async () => {
+    const sb = createRuntimeSandbox('status');
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    // Đổi phương thức phiếu chờ p01 (A02)
+    const updated = await vm.runInContext(`updatePendingPaymentMethod('A02', 'bank_transfer')`, sb);
+    assert.strictEqual(updated.method, 'bank_transfer');
+
+    // Hủy phiếu chờ mở khóa bàn
+    const cancelled = await vm.runInContext(`cancelPendingPayment('A02')`, sb);
+    assert.strictEqual(cancelled, true);
+    assert.strictEqual(vm.runInContext(`paymentLocksOrdering(undefined, 'A02')`, sb), false, 'Hủy yêu cầu thanh toán phải mở khóa gọi món');
+
+    // Chặn xác nhận thu tiền 2 lần
+    await vm.runInContext(`confirmPaymentRemote('p02')`, sb);
+    let doubleConfirmThrew = false;
+    try {
+      await vm.runInContext(`confirmPaymentRemote('p02')`, sb);
+    } catch {
+      doubleConfirmThrew = true;
+    }
+    assert.strictEqual(doubleConfirmThrew, true, 'Xác nhận thanh toán 2 lần cùng 1 phiếu phải ném lỗi');
+  });
+
+  await test('12. [Gen 2] Chống XSS trên badge(), hoàn tác QuotaExceededError & chặn lỗi 4.326 phút sau nhiều ngày', async () => {
+    const sb = createRuntimeSandbox('menu');
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    const safeBadge = vm.runInContext(`badge('bad" onclick="alert(1)')`, sb);
+    assert.ok(!safeBadge.includes('" onclick="'), 'badge() không được cho phép thoát thuộc tính HTML');
+
+    // Giả lập đầy bộ nhớ localStorage
+    const origSetItem = sb.localStorage.setItem;
+    sb.localStorage.setItem = () => {
+      const e = new Error('QuotaExceededError');
+      e.name = 'QuotaExceededError';
+      throw e;
+    };
+    const beforeCount = vm.runInContext(`appData.orders.length`, sb);
+    const saved = vm.runInContext(`setStore('orders', [{ id: 'MM-QUOTA' }])`, sb);
+    sb.localStorage.setItem = origSetItem;
+    assert.strictEqual(saved, false, 'setStore phải trả về false khi vượt dung lượng');
+    assert.strictEqual(vm.runInContext(`appData.orders.length`, sb), beforeCount, 'appData phải được rollback nguyên vẹn khi lỗi quota');
+
+    // Kiểm tra bootTime cũ 3 ngày trước được reset an toàn
+    sb.sessionStorage.setItem('menumind:bootTime', String(Date.now() - 72 * 60 * 60 * 1000));
+    const waitSeed = vm.runInContext(`getOrderWait({ status: 'cooking', wait: 8, createdAt: '18:42' })`, sb);
+    assert.ok(waitSeed >= 8 && waitSeed <= 12, `Thời gian chờ đơn mẫu sau 3 ngày phải reset hợp lý (nhận ${waitSeed})`);
+  });
+
+  await test('13. [Gen 2] resetSettingsOnly giữ nguyên đơn hàng & quản lý được phân quyền vào Bảng bếp', async () => {
+    const sb = createRuntimeSandbox('admin-settings');
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    vm.runInContext(`
+      api.createOrder({ id: 'MM-KEEP', table: 'A01', items: [{ menuId: 'm01', qty: 1, unitPrice: 185000, done: false }] });
+      setStore('settings', { name: 'Custom Name', phone: '0999888777', currency: 'USD', alerts: false, alertTime: 30, dark: true, language: 'vi' });
+    `, sb);
+
+    vm.runInContext(`resetSettingsOnly()`, sb);
+    const cfg = vm.runInContext(`getStore('settings', {})`, sb);
+    const orders = vm.runInContext(`getStore('orders', [])`, sb);
+    assert.strictEqual(cfg.name, 'MenuMind Bistro', 'resetSettingsOnly phải khôi phục tên mặc định');
+    assert.ok(orders.some(o => o.id === 'MM-KEEP'), 'resetSettingsOnly tuyệt đối không được xóa đơn hàng đang hoạt động');
+
+    assert.strictEqual(
+      vm.runInContext(`sanitizeNextPage('kitchen-board.html', 'manager')`, sb),
+      'kitchen-board.html',
+      'Quản lý (manager) phải được cấp quyền mở Bảng điều phối bếp'
+    );
   });
 
   if (!process.exitCode) {

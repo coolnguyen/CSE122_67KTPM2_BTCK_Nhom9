@@ -136,6 +136,7 @@
                     <div id="theme-result" class="ai-result" aria-live="polite">
                         <!-- Kết quả AI phân tích đủ các bước render tự động bởi JavaScript -->
                     </div>
+                    <div id="saved-insights-log" class="saved-insights-log" aria-live="polite"></div>
                 </aside>
             </div>
         </main>
@@ -154,6 +155,7 @@
         </div>
         <form id="reply-feedback-form" class="dialog-body" novalidate>
             <input type="hidden" id="reply-feedback-id" name="id">
+            <div id="reply-inline-error" class="modal-inline-error" hidden role="alert"></div>
 
             <div class="customer-quote-box">
                 <div class="quote-meta">
@@ -171,7 +173,7 @@
                     <button type="button" class="chip-btn" data-reply-template="MenuMind thành thật xin lỗi quý khách vì sự chậm trễ này! Nhà hàng đã chấn chỉnh ca trực và sẽ phục vụ chu đáo hơn lần tới.">Mẫu: Xin lỗi chậm món</button>
                     <button type="button" class="chip-btn" data-reply-template="MenuMind xin trân trọng ghi nhận góp ý của quý khách về hương vị để cải thiện món ăn ngày một hoàn hảo hơn.">Mẫu: Tiếp thu khẩu vị</button>
                 </div>
-                <textarea id="reply-message" name="reply" rows="4" required placeholder="Nhập câu trả lời gửi đến thực khách..."></textarea>
+                <textarea id="reply-message" name="reply" rows="4" maxlength="500" required placeholder="Nhập câu trả lời gửi đến thực khách..."></textarea>
             </div>
 
             <div class="dialog-actions">

@@ -29,15 +29,15 @@
             <a href="diner-order-status.html">Theo dõi đơn</a>
             <a href="login.html">Khu vực nhân viên</a>
         </nav>
-        <a class="role-pill" href="login.html" aria-label="Đổi vai trò"><span class="pulse-dot"></span>Menu QR</a>
+        <a class="role-pill" href="diner-menu.html" aria-label="Chọn bàn ngồi"><span class="pulse-dot"></span>Menu QR</a>
     </header>
 
     <main id="main-content" class="site-main">
         <section class="not-found">
-            <div class="lost-plate"><span>4</span><i>🍽️</i><span>4</span></div>
+            <div class="lost-plate" aria-hidden="true"><span>4</span><i>🍽️</i><span>4</span></div>
             <p class="kicker">Lạc bàn rồi</p>
             <h1>Trang này không có trong thực đơn.</h1>
-            <p>Đường dẫn có thể đã được thay đổi hoặc món bạn tìm đã rời menu.</p>
+            <p>Đường dẫn có thể đã thay đổi hoặc món bạn đang tìm đã rời thực đơn.</p>
 
             <form id="quick-search" action="diner-menu.html" method="get">
                 <label class="search-field">
@@ -59,6 +59,11 @@
         <span>MenuMind · vận hành thông minh, phục vụ có nhịp</span>
         <span>Hệ thống vận hành nhà hàng</span>
     </footer>
+    <script>
+        window.addEventListener('DOMContentLoaded', function () {
+            if (typeof bootPage === 'function') bootPage(function () {});
+        });
+    </script>
 </body>
 
 </html>

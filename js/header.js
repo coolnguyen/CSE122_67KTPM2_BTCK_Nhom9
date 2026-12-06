@@ -32,6 +32,7 @@ function applyTheme(theme) {
     const isDark = theme === 'dark';
     btn.setAttribute('aria-label', isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối');
     btn.setAttribute('title', isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối');
+    btn.setAttribute('aria-pressed', String(isDark));
   }
 }
 
@@ -67,6 +68,25 @@ function mountThemeButton() {
     }
   }
 
+  // Gắn huy hiệu Giỏ món nhanh trên toàn bộ các trang Thực khách (home, menu, dish-detail, status)
+  const currentPageKey = document.body?.dataset?.page || '';
+  const isDinerPage = ['home', 'menu', 'dish-detail', 'cart', 'status'].includes(currentPageKey);
+  if (isDinerPage && !headerActions.querySelector('.header-cart-pill')) {
+    const root = document.body?.dataset?.root || '.';
+    const cartHref = root === '.' ? 'pages/diner-table-order.html' : 'diner-table-order.html';
+    const cartLink = document.createElement('a');
+    cartLink.className = 'header-cart-pill';
+    cartLink.href = cartHref;
+    cartLink.setAttribute('aria-label', 'Mở giỏ món của bàn');
+    const count = typeof reconcileTableCart === 'function' ? reconcileTableCart().totalQty : 0;
+    cartLink.innerHTML = `<span aria-hidden="true">🛒</span><span class="header-cart-text">Giỏ</span><span class="count" data-header-cart-count>${count}</span>`;
+    if (rolePill && rolePill.parentNode === headerActions) {
+      headerActions.insertBefore(cartLink, rolePill);
+    } else {
+      headerActions.appendChild(cartLink);
+    }
+  }
+
   if (!headerActions.querySelector('.theme-toggle')) {
     const btn = document.createElement('button');
     btn.className = 'theme-toggle';
@@ -81,6 +101,24 @@ function mountThemeButton() {
     headerActions.insertBefore(btn, headerActions.firstChild);
     applyTheme(getPreferredTheme());
   }
+}
+
+function syncGlobalNavActive() {
+  const nav = document.querySelector('#global-nav');
+  if (!nav) return;
+  const page = document.body?.dataset?.page || '';
+  const links = nav.querySelectorAll('a');
+  links.forEach(a => {
+    const href = String(a.getAttribute('href') || '');
+    const isActive =
+      (page === 'home' && href.includes('#qr-order')) ||
+      ((page === 'menu' || page === 'dish-detail' || page === 'cart') && href.includes('diner-menu.html')) ||
+      (page === 'status' && href.includes('diner-order-status.html')) ||
+      ((page === 'login' || page.startsWith('kitchen-') || page.startsWith('manager-') || page.startsWith('admin-')) && href.includes('login.html'));
+    a.classList.toggle('active', Boolean(isActive));
+    if (isActive) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
 }
 
 window.addEventListener('storage', e => {
@@ -114,8 +152,23 @@ document.addEventListener('click', e => {
   }
 });
 
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    const openNav = document.querySelector('#global-nav.open');
+    if (openNav && !document.querySelector('dialog[open]')) {
+      openNav.classList.remove('open');
+      const toggle = document.querySelector('.nav-toggle');
+      if (toggle) {
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.focus?.();
+      }
+    }
+  }
+});
+
 function initHeaderAndNav() {
   mountThemeButton();
+  syncGlobalNavActive();
   updateRolePill();
   syncSidebar();
   syncSidebarBadges();
@@ -130,30 +183,55 @@ if (document.readyState === 'loading') {
 function updateRolePill() {
   const rolePill = document.querySelector('.role-pill');
   if (!rolePill) return;
-  const currentPageKey = document.body.dataset.page || '';
-  const isDinerPage = ['home', 'menu', 'dish-detail', 'cart', 'status'].includes(currentPageKey);
+  const currentPageKey = document.body?.dataset?.page || '';
+  const isDinerPage = ['home', 'menu', 'dish-detail', 'cart', 'status', '404'].includes(currentPageKey);
   const session = typeof getAuthSession === 'function' ? getAuthSession() : null;
 
-  if (isDinerPage && currentPageKey !== 'home') {
+  if (isDinerPage) {
+    // Không bao giờ dẫn khách hàng sang trang Đăng nhập nhân viên khi bấm vào thẻ Bàn / Thực đơn QR
+    const isBrowsing = typeof isBrowseOnlyMode === 'function' && isBrowseOnlyMode();
+    rolePill.setAttribute('data-open-table-picker', '1');
+    rolePill.setAttribute('href', '#choose-table');
+
+    if (currentPageKey === 'home' && isBrowsing) {
+      rolePill.innerHTML = `<span class="pulse-dot" aria-hidden="true"></span><span>Chọn bàn QR</span>`;
+      rolePill.setAttribute('aria-label', 'Chọn bàn để bắt đầu gọi món');
+      rolePill.setAttribute('title', 'Nhấn để chọn bàn hoặc nhập mã QR tại bàn');
+      return;
+    }
+
+    if (isBrowsing) {
+      rolePill.innerHTML = `<span class="pulse-dot" aria-hidden="true"></span><span>Xem tham khảo</span>`;
+      rolePill.setAttribute('aria-label', 'Đang xem thực đơn tham khảo · Nhấn để chọn bàn gọi món');
+      rolePill.setAttribute('title', 'Đang xem tham khảo · Nhấn để chọn bàn gọi món');
+      return;
+    }
+
     const table = typeof getActiveTable === 'function' ? getActiveTable() : (sessionStorage.getItem('menumind:table') || 'A01');
-    rolePill.innerHTML = `<span class="pulse-dot"></span>Bàn ${safeEscHeader(table)}`;
-    rolePill.setAttribute('title', `Đang phục vụ Bàn ${table} · Nhấn để đổi vai trò`);
+    rolePill.innerHTML = `<span class="pulse-dot" aria-hidden="true"></span><span>Bàn ${safeEscHeader(table)}</span>`;
+    rolePill.setAttribute('aria-label', `Đang ngồi Bàn ${table} · Nhấn để đổi bàn`);
+    rolePill.setAttribute('title', `Đang phục vụ Bàn ${table} · Nhấn để đổi bàn`);
     return;
   }
 
+  rolePill.removeAttribute('data-open-table-picker');
   if (session?.staff?.role) {
     const roleLabels = { manager: 'Quản lý', admin: 'Quản trị', kitchen: 'Bếp', service: 'Phục vụ' };
     const label = roleLabels[session.staff.role] || session.staff.role;
-    rolePill.innerHTML = `<span class="pulse-dot"></span>${safeEscHeader(session.staff.name || label)} (${label})`;
-    rolePill.setAttribute('title', `Tài khoản: ${session.staff.name || session.staff.email} (${label})`);
+    rolePill.innerHTML = `<span class="pulse-dot" aria-hidden="true"></span><span>${safeEscHeader(session.staff.name || label)} (${label})</span>`;
+    rolePill.setAttribute('title', `Tài khoản: ${session.staff.name || session.staff.email} (${label}) · Nhấn để đổi tài khoản`);
+    rolePill.setAttribute('aria-label', `Tài khoản ${session.staff.name || label} (${label})`);
   }
 }
 
 function getOperationalBadgeCounts() {
-  if (typeof getStore !== 'function') return { activeOrders: 0, lateOrders: 0, pendingPayments: 0, cleaningTables: 0 };
+  if (typeof getStore !== 'function') {
+    return { activeOrders: 0, lateOrders: 0, pendingPayments: 0, cleaningTables: 0, unrepliedFeedback: 0 };
+  }
   const orders = getStore('orders', typeof appData !== 'undefined' ? appData.orders : []) || [];
   const payments = getStore('payments', typeof appData !== 'undefined' ? appData.payments : []) || [];
   const tables = getStore('tables', typeof appData !== 'undefined' ? appData.tables : []) || [];
+  const feedback = getStore('feedback', typeof appData !== 'undefined' ? appData.feedback : []) || [];
   const active = orders.filter(o => ['new', 'cooking', 'ready'].includes(o.status));
   const threshold = typeof getAlertThreshold === 'function' ? getAlertThreshold() : 15;
   const alertsOn = typeof isLateAlertEnabled === 'function' ? isLateAlertEnabled() : true;
@@ -162,11 +240,13 @@ function getOperationalBadgeCounts() {
     : 0;
   const pendingPay = payments.filter(p => p.status === 'pending').length;
   const cleaning = tables.filter(t => t.status === 'cleaning').length;
+  const unreplied = feedback.filter(f => (f.status || 'new') !== 'replied' && !f.reply).length;
   return {
     activeOrders: active.length,
     lateOrders: late,
     pendingPayments: pendingPay,
-    cleaningTables: cleaning
+    cleaningTables: cleaning,
+    unrepliedFeedback: unreplied
   };
 }
 
@@ -205,25 +285,29 @@ function syncSidebar() {
 
   let navItems = [];
   if (role === 'admin') {
-    sideNav.setAttribute('aria-label', 'Điều hướng admin');
+    sideNav.setAttribute('aria-label', 'Điều hướng quản trị');
     navItems = [
       { href: 'admin-user-management.html', pages: ['admin-users'], label: 'Tài khoản', icon: ICONS.account },
       { href: 'manager-table-management.html', pages: ['manager-tables', 'admin-tables'], label: 'Bàn ăn & QR', icon: ICONS.tables, badgeKey: 'cleaningTables' },
       { href: 'manager-menu-management.html', pages: ['manager-menu'], label: 'Thực đơn', icon: ICONS.menu },
+      { href: 'kitchen-board.html', pages: ['kitchen-board', 'kitchen-detail'], label: 'Bảng bếp', icon: ICONS.kitchenBoard, badgeKey: 'activeOrders' },
+      { href: 'kitchen-wait-time-alerts.html', pages: ['kitchen-alerts'], label: 'Cảnh báo bếp', icon: ICONS.kitchenAlerts, badgeKey: 'lateOrders', badgeTone: 'danger' },
       { href: 'manager-payment-requests.html', pages: ['manager-payments'], label: 'Thanh toán', icon: ICONS.payments, badgeKey: 'pendingPayments', badgeTone: 'warn' },
       { href: 'admin-sales-insights.html', pages: ['admin-sales', 'admin-sales-insights', 'manager-sales'], label: 'Bán hàng', icon: ICONS.sales },
-      { href: 'manager-feedback-center.html', pages: ['manager-feedback'], label: 'Phản hồi', icon: ICONS.feedback },
+      { href: 'manager-feedback-center.html', pages: ['manager-feedback'], label: 'Phản hồi', icon: ICONS.feedback, badgeKey: 'unrepliedFeedback', badgeTone: 'warn' },
       { href: 'admin-settings.html', pages: ['admin-settings'], label: 'Cài đặt', icon: ICONS.settings },
       { href: 'login.html', pages: ['login'], label: 'Đổi vai trò', icon: ICONS.switchRole }
     ];
   } else if (role === 'manager') {
-    sideNav.setAttribute('aria-label', 'Điều hướng manager');
+    sideNav.setAttribute('aria-label', 'Điều hướng quản lý');
     navItems = [
       { href: 'manager-table-management.html', pages: ['manager-tables', 'admin-tables'], label: 'Bàn ăn', icon: ICONS.tables, badgeKey: 'cleaningTables' },
       { href: 'manager-menu-management.html', pages: ['manager-menu'], label: 'Thực đơn', icon: ICONS.menu },
+      { href: 'kitchen-board.html', pages: ['kitchen-board', 'kitchen-detail'], label: 'Bảng bếp', icon: ICONS.kitchenBoard, badgeKey: 'activeOrders' },
+      { href: 'kitchen-wait-time-alerts.html', pages: ['kitchen-alerts'], label: 'Cảnh báo bếp', icon: ICONS.kitchenAlerts, badgeKey: 'lateOrders', badgeTone: 'danger' },
       { href: 'admin-sales-insights.html', pages: ['admin-sales', 'admin-sales-insights', 'manager-sales'], label: 'Bán hàng', icon: ICONS.sales },
       { href: 'manager-payment-requests.html', pages: ['manager-payments'], label: 'Thanh toán', icon: ICONS.payments, badgeKey: 'pendingPayments', badgeTone: 'warn' },
-      { href: 'manager-feedback-center.html', pages: ['manager-feedback'], label: 'Phản hồi', icon: ICONS.feedback },
+      { href: 'manager-feedback-center.html', pages: ['manager-feedback'], label: 'Phản hồi', icon: ICONS.feedback, badgeKey: 'unrepliedFeedback', badgeTone: 'warn' },
       { href: 'login.html', pages: ['login'], label: 'Đổi vai trò', icon: ICONS.switchRole }
     ];
   } else if (role === 'service') {
@@ -277,3 +361,4 @@ function syncSidebarBadges() {
 
 window.syncSidebar = syncSidebar;
 window.syncSidebarBadges = syncSidebarBadges;
+window.updateRolePill = updateRolePill;

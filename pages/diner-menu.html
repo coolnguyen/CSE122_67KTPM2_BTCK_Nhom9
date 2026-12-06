@@ -38,13 +38,16 @@
         <header class="page-head">
             <div>
                 <p class="kicker">Thực đơn tại bàn</p>
-                <h1>Tối nay bạn muốn ăn gì?</h1>
-                <p>Tìm món theo khẩu vị, thời gian và chế độ ăn. Gợi ý của MenuMind luôn để bạn quyết định.</p>
+                <h1>Hôm nay bạn muốn thưởng thức gì?</h1>
+                <p>Tìm món theo khẩu vị, thời gian chuẩn bị và thành phần. Bạn có thể chọn bàn bất cứ lúc nào để gửi đơn vào bếp.</p>
             </div>
             <div class="head-actions">
+                <a class="button quiet mobile-ai-jump" href="#taste-panel">✦ Gợi ý hợp gu</a>
                 <a class="button quiet" href="diner-table-order.html">Giỏ món <span id="cart-count" class="count">0</span></a>
             </div>
         </header>
+
+        <div id="diner-status-banner" aria-live="polite"></div>
 
         <section class="menu-tools" aria-label="Tìm và lọc thực đơn">
             <label class="search-field">
@@ -52,12 +55,8 @@
                 <span aria-hidden="true">⌕</span>
                 <input id="menu-search" type="search" placeholder="Tìm món, nguyên liệu..." autocomplete="off">
             </label>
-            <div class="chip-group" id="category-filter">
-                <button type="button" class="chip active" data-category="Tất cả">Tất cả</button>
-                <button type="button" class="chip" data-category="Khai vị">Khai vị</button>
-                <button type="button" class="chip" data-category="Món chính">Món chính</button>
-                <button type="button" class="chip" data-category="Tráng miệng">Tráng miệng</button>
-                <button type="button" class="chip" data-category="Đồ uống">Đồ uống</button>
+            <div class="chip-group" id="category-filter" role="group" aria-label="Lọc theo danh mục">
+                <button type="button" class="chip active" data-category="Tất cả" aria-pressed="true">Tất cả</button>
             </div>
             <label class="compact-field">
                 Sắp xếp
@@ -74,7 +73,7 @@
                 <div class="section-title compact">
                     <div>
                         <p class="kicker">Bếp đang phục vụ</p>
-                        <h2 id="menu-heading"><span id="menu-count">10</span> món phù hợp</h2>
+                        <h2 id="menu-heading" aria-live="polite"><span id="menu-count">...</span> món sẵn sàng</h2>
                     </div>
                 </div>
                 <div id="menu-grid" class="dish-grid">
@@ -82,9 +81,9 @@
                 </div>
             </section>
 
-            <aside class="ai-panel" aria-labelledby="taste-title">
+            <aside id="taste-panel" class="ai-panel" aria-labelledby="taste-title">
                 <div class="ai-head">
-                    <span>✦</span>
+                    <span aria-hidden="true">✦</span>
                     <div>
                         <p>MenuMind AI</p>
                         <h2 id="taste-title">Tìm món hợp gu</h2>
@@ -102,9 +101,16 @@
                         </select>
                     </label>
                     <label>
-                        Điều bạn muốn tránh
-                        <input name="avoid" placeholder="Ví dụ: đậu phộng, cay..." minlength="3">
+                        Thành phần muốn tránh (tùy chọn)
+                        <input id="taste-avoid" name="avoid" placeholder="Ví dụ: ớt, đậu phộng, hải sản..." autocomplete="off">
                     </label>
+                    <div class="allergen-chips" aria-label="Chọn nhanh thành phần muốn tránh">
+                        <button type="button" class="allergen-chip" data-allergen="đậu phộng">Đậu phộng</button>
+                        <button type="button" class="allergen-chip" data-allergen="hải sản">Hải sản</button>
+                        <button type="button" class="allergen-chip" data-allergen="cay">Cay / Ớt</button>
+                        <button type="button" class="allergen-chip" data-allergen="sữa">Sữa</button>
+                        <button type="button" class="allergen-chip" data-allergen="bò">Thịt bò</button>
+                    </div>
                     <button class="button ai" type="submit">✦ Gợi ý cho tôi</button>
                 </form>
                 <div id="taste-result" class="ai-result" aria-live="polite"></div>

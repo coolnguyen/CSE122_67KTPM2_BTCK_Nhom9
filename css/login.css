@@ -100,13 +100,80 @@
   }
 }
 
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-field input {
+  padding-inline-end: 52px;
+}
+
+.password-toggle {
+  position: absolute;
+  inset-inline-end: 6px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: .76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.password-toggle:hover {
+  color: var(--ink);
+  background: var(--blue-soft);
+}
+
+.back-to-diner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-block-end: 16px;
+  color: var(--leaf);
+  font-size: .84rem;
+  font-weight: 700;
+}
+
+.back-to-diner:hover {
+  text-decoration: underline;
+}
+
 /* Hộp chọn tài khoản demo nhanh & huy hiệu phiên hiện tại */
 .demo-accounts-box {
-  margin-block-end: 20px;
-  padding: 14px 16px;
+  margin-block-start: 18px;
+  padding: 12px 16px;
   background: var(--surface-alt, #f8fafc);
   border: 1px dashed var(--line);
   border-radius: var(--radius-sm, 8px);
+}
+
+.demo-accounts-box summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.demo-accounts-box summary::after {
+  content: '▾';
+  font-size: .9rem;
+}
+
+.demo-accounts-box[open] summary {
+  margin-block-end: 12px;
+  color: var(--ink);
+}
+
+.demo-accounts-box[open] summary::after {
+  content: '▴';
 }
 
 .demo-title {
@@ -142,8 +209,10 @@
 
 .current-session-badge {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 10px 14px;
   margin-block-start: 12px;
   border-radius: 6px;

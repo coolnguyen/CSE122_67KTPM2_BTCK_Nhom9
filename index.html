@@ -12,6 +12,7 @@
     <script src="js/database.js" defer></script>
     <script src="js/common.js" defer></script>
     <script src="js/api.js" defer></script>
+    <script src="js/diner-cart.js" defer></script>
     <script src="js/header.js" defer></script>
     <script src="js/index.js" defer></script>
 </head>
@@ -30,65 +31,65 @@
             <a href="pages/diner-order-status.html">Theo dõi đơn</a>
             <a href="pages/login.html">Khu vực nhân viên</a>
         </nav>
-        <a class="role-pill" href="pages/login.html" aria-label="Đổi vai trò"><span class="pulse-dot"></span>Menu QR</a>
+        <a class="role-pill" href="#qr-order" aria-label="Chọn bàn ngồi"><span class="pulse-dot"></span>Chọn bàn</a>
     </header>
 
     <main id="main-content" class="site-main">
         <section class="hero-grid">
             <div class="hero-copy">
-                <p class="kicker">Thực đơn biết lắng nghe</p>
-                <h1>Quét QR tại bàn.<br>Gọi món đúng nhịp.</h1>
-                <p>Mỗi lượt dùng bàn có một mã QR riêng đồng bộ thời gian thực với Bếp và Thu ngân. Mã tự hết hiệu lực khi nhân viên kết thúc phiên, giúp đơn hàng luôn gắn đúng bàn và đúng lượt khách.</p>
+                <p class="kicker">Thực đơn thông minh tại bàn</p>
+                <h1>Gọi món ngay tại bàn.<br>Hương vị đúng nhịp.</h1>
+                <p>Xem thực đơn trực quan, nhờ gợi ý món theo khẩu vị chỉ trong vài chạm và theo dõi tiến độ bếp chế biến trực tiếp ngay trên điện thoại của bạn.</p>
                 <div class="hero-actions">
                     <a class="button primary" href="#qr-order">Chọn bàn &amp; Gọi món ngay</a>
-                    <a class="button quiet" href="pages/login.html">Đăng nhập nhân viên</a>
+                    <a class="button quiet" href="pages/diner-menu.html">Xem thực đơn trước</a>
                 </div>
                 <dl class="quick-facts">
                     <div>
                         <dt id="hero-fact-tables">12 bàn</dt>
-                        <dd>đồng bộ trạng thái trực tiếp</dd>
+                        <dd>chọn bàn &amp; gọi món trực tiếp</dd>
                     </div>
                     <div>
                         <dt id="hero-fact-dishes">24 món</dt>
-                        <dd>gợi ý AI theo khẩu vị</dd>
+                        <dd>gợi ý AI theo khẩu vị &amp; dị ứng</dd>
                     </div>
                     <div>
-                        <dt>Thời gian thực</dt>
-                        <dd>liên thông Khách – Bếp – Quản lý</dd>
+                        <dt id="hero-fact-eta">~12 phút</dt>
+                        <dd>thời gian ra món trung bình</dd>
                     </div>
                 </dl>
             </div>
-            <div class="service-pulse" aria-label="Minh họa nhịp phục vụ thời gian thực">
-                <div class="plate"><span id="hero-top-emoji">🐟</span><i></i></div>
+            <div class="service-pulse" aria-label="Nhịp phục vụ hiện tại của bếp">
+                <div class="plate"><span id="hero-top-emoji" aria-hidden="true">🐟</span><i></i></div>
                 <div class="pulse-card top">
                     <span class="pulse-dot"></span>
-                    <strong id="hero-kitchen-status">Bếp đang ổn định</strong>
-                    <small id="hero-kitchen-detail">Đang đồng bộ dữ liệu bếp...</small>
+                    <strong id="hero-kitchen-status">Bếp sẵn sàng phục vụ</strong>
+                    <small id="hero-kitchen-detail">Dự kiến ra món khoảng 12 phút</small>
                 </div>
-                <div class="pulse-card bottom">
-                    <strong>Món hợp gu hôm nay</strong>
+                <a id="hero-top-dish-link" class="pulse-card bottom" href="pages/diner-dish-detail.html?id=m01">
+                    <strong>Món chính được yêu thích</strong>
                     <small id="hero-top-dish">Cá hồi áp chảo sốt chanh · ★ 4.9</small>
-                </div>
+                </a>
             </div>
         </section>
 
         <section class="table-section" id="qr-order">
             <div class="section-title">
                 <div>
-                    <p class="kicker">Gọi món tại bàn · Thời gian thực</p>
-                    <h2>Chọn bàn hoặc mở phiên QR đang phục vụ</h2>
+                    <p class="kicker">Bắt đầu bữa ăn của bạn</p>
+                    <h2>Chọn số bàn bạn đang ngồi</h2>
                 </div>
-                <p>Chọn bàn trống để mở phiên gọi món mới, hoặc chọn bàn đang dùng để gọi thêm món và theo dõi tiến độ chế biến trực tiếp.</p>
+                <p>Chạm vào bàn trống để mở thực đơn gọi món, hoặc chọn bàn của bạn để xem tiến độ món đang nấu và gọi thêm.</p>
             </div>
 
             <div class="metric-strip" id="home-table-metrics">
-                <div><span>Bàn sẵn sàng</span><strong id="home-avail-count">0</strong></div>
-                <div><span>Bàn đang phục vụ</span><strong id="home-occ-count">0</strong></div>
-                <div><span>Đơn bếp đang nấu</span><strong id="home-active-orders">0</strong></div>
-                <div><span>Bàn đang dọn</span><strong class="warm" id="home-clean-count">0</strong></div>
+                <div><span>Bàn trống</span><strong id="home-avail-count">0</strong></div>
+                <div><span>Đang phục vụ</span><strong id="home-occ-count">0</strong></div>
+                <div><span>Thời gian bếp dự kiến</span><strong id="home-active-orders">~12p</strong></div>
+                <div><span>Đang chuẩn bị bàn</span><strong class="warm" id="home-clean-count">0</strong></div>
             </div>
 
-            <div class="home-zone-bar" id="home-zone-filter" aria-label="Lọc bàn theo khu vực">
+            <div class="home-zone-bar" id="home-zone-filter" role="group" aria-label="Lọc bàn theo khu vực">
                 <!-- Các nút lọc khu vực được render động -->
             </div>
 
@@ -100,7 +101,7 @@
 
     <footer class="site-footer">
         <span>MenuMind · vận hành thông minh, phục vụ có nhịp</span>
-        <span>Hệ thống vận hành nhà hàng thời gian thực</span>
+        <span>Hệ thống gọi món &amp; phục vụ tại bàn</span>
     </footer>
 </body>
 

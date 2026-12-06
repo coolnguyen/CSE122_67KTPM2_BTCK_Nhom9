@@ -20,16 +20,37 @@ function clampDishQty(val) {
 
 function dishDetailPage() {
   const menuItems = getStore('menuItems', appData.menuItems || []);
-  const id = new URLSearchParams(location.search).get('id') || 'm01';
-  const i = menuItems.find(x => x.id === id) || menuItems[0];
-  if (!i) return;
+  const params = new URLSearchParams(location.search);
+  const requestedId = params.get('id');
+  const container = document.querySelector('#dish-detail-container');
+
+  const i = requestedId
+    ? menuItems.find(x => x.id === requestedId)
+    : menuItems[0];
+
+  if (!i) {
+    if (container) {
+      container.className = '';
+      container.innerHTML = emptyState(
+        'Không tìm thấy món ăn này',
+        'Món ăn có thể đã ngừng phục vụ hoặc đường dẫn không hợp lệ.',
+        '<a class="button primary" href="diner-menu.html">Quay lại thực đơn</a>'
+      );
+    }
+    return;
+  }
+
+  document.title = `${i.name} · MenuMind`;
 
   const visual = document.querySelector('#detail-visual');
   const img = document.querySelector('#dish-img');
+  const fallback = document.querySelector('#dish-fallback');
+  const breadcrumbCat = document.querySelector('#dish-breadcrumb-cat');
   const cat = document.querySelector('#dish-category');
   const time = document.querySelector('#dish-time');
   const rating = document.querySelector('#dish-rating');
   const tags = document.querySelector('#dish-tags');
+  const tagsRow = document.querySelector('#dish-tags-row');
   const name = document.querySelector('#dish-name');
   const desc = document.querySelector('#dish-desc');
   const calEl = document.querySelector('#dish-cal');
@@ -40,12 +61,23 @@ function dishDetailPage() {
   const total = document.querySelector('#dish-total');
   const form = document.querySelector('#dish-form');
   const qtyInput = document.querySelector('#dish-qty');
+  const noteInput = document.querySelector('#dish-note');
   const submitBtn = form?.querySelector('button[type="submit"]');
 
   const nut = estimateNutrition(i);
 
+  if (breadcrumbCat) breadcrumbCat.textContent = `${i.category} / ${i.name}`;
   if (visual) visual.className = `detail-visual tone-${String(i.id).slice(-1)}`;
+  if (fallback) {
+    fallback.textContent = i.emoji || '🍽️';
+    fallback.hidden = true;
+  }
   if (img) {
+    img.hidden = false;
+    img.onerror = () => {
+      img.hidden = true;
+      if (fallback) fallback.hidden = false;
+    };
     img.src = dishImage(i);
     img.alt = i.name;
   }
@@ -53,6 +85,11 @@ function dishDetailPage() {
   if (time) time.textContent = `${i.time} phút chuẩn bị`;
   if (rating) rating.textContent = `★ ${i.rating} · ${i.orders || 0} lượt gọi`;
   if (tags) tags.textContent = (i.tags || []).join(' · ');
+  if (tagsRow) {
+    const tagList = [...(i.tags || [])];
+    if (i.vegetarian) tagList.unshift('🌱 Thuần chay');
+    tagsRow.innerHTML = tagList.map(t => `<span class="tag">${escapeHtml(t)}</span>`).join('');
+  }
   if (name) name.textContent = i.name;
   if (desc) desc.textContent = i.description;
   if (calEl) calEl.textContent = nut.cal;
@@ -61,23 +98,55 @@ function dishDetailPage() {
   if (price) price.textContent = money(i.price);
   if (menuIdInput) menuIdInput.value = i.id;
 
+  if (noteInput && document.activeElement !== noteInput && typeof draftStore !== 'undefined') {
+    const savedNote = draftStore.get(`dish-note:${i.id}`, '');
+    if (savedNote && !noteInput.value) noteInput.value = savedNote;
+  }
+
   const currentQty = clampDishQty(qtyInput?.value || 1);
   if (qtyInput) qtyInput.value = String(currentQty);
   if (total) total.textContent = money(i.price * currentQty);
   if (form) form.dataset.price = i.price;
 
+  const browseOnly = typeof isBrowseOnlyMode === 'function' ? isBrowseOnlyMode() : false;
   if (submitBtn) {
     if (!i.available) {
       submitBtn.disabled = true;
       submitBtn.textContent = 'Món tạm hết hàng';
-    } else if (paymentLocksOrdering()) {
+    } else if (!browseOnly && paymentLocksOrdering()) {
       submitBtn.disabled = true;
       submitBtn.textContent = 'Phiên bàn đã khóa gọi món';
     } else {
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Thêm vào giỏ';
+      submitBtn.textContent = browseOnly ? 'Chọn bàn & Thêm vào giỏ' : 'Thêm vào giỏ';
     }
   }
+
+  if (typeof updateCartCount === 'function') updateCartCount();
+}
+
+function finalizeDishAdd(menuId, qty, note, form) {
+  if (typeof addToCart === 'function') {
+    if (!addToCart(menuId, qty, note)) return;
+  }
+  if (typeof draftStore !== 'undefined') {
+    draftStore.clear(`dish-note:${menuId}`);
+  }
+  const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
+  const noteInput = form?.querySelector('#dish-note');
+  if (noteInput) noteInput.value = '';
+  const postBox = document.querySelector('#post-add-actions');
+  if (postBox) {
+    postBox.hidden = false;
+    postBox.innerHTML = `
+      <p>✓ Đã thêm ${qty} phần vào giỏ Bàn ${escapeHtml(table)}</p>
+      <div>
+        <a class="button small quiet" href="diner-menu.html">Tiếp tục xem thực đơn</a>
+        <a class="button small primary" href="diner-table-order.html">Xem giỏ &amp; Gửi đơn</a>
+      </div>
+    `;
+  }
+  dishDetailPage();
 }
 
 document.addEventListener('click', e => {
@@ -104,6 +173,12 @@ document.addEventListener('input', e => {
       totalEl.textContent = money(+form.dataset.price * clamped);
     }
   }
+  if (e.target.id === 'dish-note') {
+    const menuId = document.querySelector('#dish-menuId')?.value || '';
+    if (menuId && typeof draftStore !== 'undefined') {
+      draftStore.set(`dish-note:${menuId}`, e.target.value);
+    }
+  }
 });
 
 document.addEventListener('change', e => {
@@ -125,23 +200,22 @@ document.addEventListener('submit', e => {
   const fd = new FormData(f);
   const menuId = String(fd.get('menuId') || '');
   const qty = clampDishQty(fd.get('qty'));
-  const button = f.querySelector('button[type="submit"]');
+  const note = String(fd.get('note') || '').trim();
   const menuItems = getStore('menuItems', appData.menuItems || []);
 
   if (!menuItems.some(item => item.id === menuId && item.available)) {
-    toast('Món này hiện không thể thêm vào giỏ', 'error');
+    toast('Món này hiện tạm hết hàng nên không thể thêm vào giỏ', 'error');
     return;
   }
-  if (typeof addToCart === 'function') {
-    if (!addToCart(menuId, qty, String(fd.get('note') || ''))) return;
+
+  if (typeof isBrowseOnlyMode === 'function' && isBrowseOnlyMode() && typeof showTablePickerDialog === 'function') {
+    showTablePickerDialog({
+      onSelect: () => finalizeDishAdd(menuId, qty, note, f)
+    });
+    return;
   }
-  if (button) {
-    button.disabled = true;
-    button.textContent = 'Đã thêm vào giỏ ✓';
-  }
-  setTimeout(() => {
-    location.href = 'diner-menu.html';
-  }, 400);
+
+  finalizeDishAdd(menuId, qty, note, f);
 });
 
 bootPage(dishDetailPage);

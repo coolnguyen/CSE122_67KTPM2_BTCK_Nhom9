@@ -39,22 +39,111 @@ function getStore(key, fallback) {
   }
 }
 
-function setStore(key, value, silent = false) {
+function setStore(key, value, silent = false, meta = {}) {
+  const prevRaw = (() => {
+    try { return localStorage.getItem(`menumind:${key}`); } catch { return null; }
+  })();
   try {
     localStorage.setItem(`menumind:${key}`, JSON.stringify(value));
     if (appData && DATA_ENTITY_KEYS.includes(key)) {
       appData[key] = value;
     }
     if (!silent) {
-      const payload = { type: 'store:update', key, timestamp: Date.now(), sourcePage: PAGE };
+      const payload = {
+        type: 'store:update',
+        key,
+        tableCode: meta?.tableCode || null,
+        timestamp: Date.now(),
+        sourcePage: PAGE
+      };
       realtimeChannel?.postMessage(payload);
       window.dispatchEvent(new CustomEvent('menumind:update', { detail: payload }));
       if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
     }
+    return true;
   } catch (err) {
     console.error(`Lỗi lưu dữ liệu [${key}]:`, err);
+    if (appData && DATA_ENTITY_KEYS.includes(key) && prevRaw !== null) {
+      try { appData[key] = JSON.parse(prevRaw); } catch {}
+    }
+    if (!silent && typeof toast === 'function') {
+      toast('Bộ nhớ trình duyệt đã đầy hoặc bị khóa — không thể lưu thay đổi!', 'error');
+    }
+    return false;
   }
 }
+
+function debounce(fn, delay = 220) {
+  let timer;
+  return function (...args) {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn.apply(this, args), delay);
+  };
+}
+window.debounce = debounce;
+
+function sanitizeTableCode(raw) {
+  const clean = String(raw || '').trim().toUpperCase();
+  return /^[A-Z0-9_-]{1,10}$/.test(clean) ? clean : '';
+}
+window.sanitizeTableCode = sanitizeTableCode;
+
+// Lưu bản nháp biểu mẫu theo phiên để không mất dữ liệu khi tải lại hoặc chuyển trang
+const draftStore = {
+  get(key, fallback = '') {
+    try {
+      const raw = sessionStorage.getItem(`menumind:draft:${key}`);
+      return raw !== null ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  set(key, value) {
+    try {
+      sessionStorage.setItem(`menumind:draft:${key}`, JSON.stringify(value));
+    } catch {
+      // Bỏ qua nếu sessionStorage bị hạn chế
+    }
+  },
+  clear(key) {
+    try {
+      sessionStorage.removeItem(`menumind:draft:${key}`);
+    } catch {
+      // Bỏ qua
+    }
+  }
+};
+window.draftStore = draftStore;
+
+// Khóa chống bấm đúp cho các thao tác bất đồng bộ quan trọng
+const busyActionLocks = new Set();
+async function withBusyAction(lockKey, btn, asyncFn, loadingText = '') {
+  const key = String(lockKey || '');
+  if (key && busyActionLocks.has(key)) return { skipped: true };
+  if (key) busyActionLocks.add(key);
+
+  const originalText = btn?.textContent;
+  const wasDisabled = btn?.disabled;
+  if (btn) {
+    btn.disabled = true;
+    btn.setAttribute?.('aria-busy', 'true');
+    btn.classList?.add('btn-busy');
+    if (loadingText) btn.textContent = loadingText;
+  }
+  try {
+    const result = await asyncFn();
+    return { skipped: false, result };
+  } finally {
+    if (key) busyActionLocks.delete(key);
+    if (btn && btn.isConnected !== false) {
+      btn.disabled = Boolean(wasDisabled);
+      btn.removeAttribute?.('aria-busy');
+      btn.classList?.remove('btn-busy');
+      if (loadingText && originalText !== undefined) btn.textContent = originalText;
+    }
+  }
+}
+window.withBusyAction = withBusyAction;
 
 // Chuẩn hóa văn bản tiếng Việt phục vụ tìm kiếm thông minh có dấu & không dấu
 function normalizeViText(value) {
@@ -129,12 +218,17 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, ch => ({ '&'
 window.escapeHTML = escapeHtml;
 window.escapeHtml = escapeHtml;
 
-// Quản lý mốc thời gian khởi tạo phiên để các đơn mẫu (HH:mm) cũng nhảy số phút chờ theo thời gian thực
+// Quản lý mốc thời gian khởi tạo phiên (dùng sessionStorage / reset sau 12h để tránh bùng nổ phút chờ khi quay lại sau nhiều ngày)
 function getBootTimestamp() {
-  let boot = Number(localStorage.getItem('menumind:bootTime') || 0);
-  if (!boot || Number.isNaN(boot)) {
-    boot = Date.now();
-    localStorage.setItem('menumind:bootTime', String(boot));
+  const MAX_AGE_MS = 12 * 3600 * 1000;
+  const now = Date.now();
+  let boot = Number(sessionStorage.getItem('menumind:bootTime') || localStorage.getItem('menumind:bootTime') || 0);
+  if (!boot || Number.isNaN(boot) || (now - boot) > MAX_AGE_MS || boot > now) {
+    boot = now;
+    try { sessionStorage.setItem('menumind:bootTime', String(boot)); } catch {}
+    try { localStorage.setItem('menumind:bootTime', String(boot)); } catch {}
+  } else {
+    try { sessionStorage.setItem('menumind:bootTime', String(boot)); } catch {}
   }
   return boot;
 }
@@ -165,12 +259,23 @@ function getOrderWait(order, nowMs = Date.now()) {
     return done ? (Number(order.wait) || elapsed) : elapsed;
   }
 
-  // Với đơn mẫu định dạng HH:mm: cộng thêm số phút thực tế đã trôi qua kể từ lúc mở hệ thống
+  // Với đơn mẫu định dạng HH:mm: cộng thêm số phút thực tế đã trôi qua trong ca làm việc hiện tại
   const baseWait = Number(order.wait) || 0;
   if (done) return baseWait;
-  const extraMinutes = Math.max(0, Math.floor((nowMs - getBootTimestamp()) / 60000));
+  const extraMinutes = Math.max(0, Math.min(180, Math.floor((nowMs - getBootTimestamp()) / 60000)));
   return baseWait + extraMinutes;
 }
+
+function formatOrderWaitLabel(order) {
+  const wait = getOrderWait(order);
+  if (wait >= 720) {
+    const parsed = parseOrderDate(order?.createdAt);
+    const dayStr = parsed?.isFullDate ? parsed.date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }) : 'ngày trước';
+    return `>12 giờ (tồn từ ${dayStr})`;
+  }
+  return `${wait} phút chờ`;
+}
+window.formatOrderWaitLabel = formatOrderWaitLabel;
 
 function getAlertThreshold() {
   const settings = getStore('settings', null);
@@ -253,24 +358,182 @@ function dishPicture(item, className = '') {
   return `<img class="${className}" src="${escapeHtml(dishImage(item))}" alt="${escapeHtml(item.name)}" width="720" height="480" loading="lazy" decoding="async"><span class="dish-fallback" hidden aria-hidden="true">${escapeHtml(item.emoji || '🍽️')}</span>`;
 }
 
-function toast(message, tone = 'success') {
+function toast(message, toneOrOptions = 'success') {
+  const opts = typeof toneOrOptions === 'string'
+    ? { tone: toneOrOptions }
+    : (toneOrOptions || {});
+  const tone = opts.tone || 'success';
+  const duration = Number(opts.duration) || (tone === 'error' || opts.actionLabel ? 6000 : 3400);
+  const dismissible = opts.dismissible !== false;
+
+  if (!document?.body || typeof document.createElement !== 'function') return;
+
   let region = document.querySelector('.toast-region');
+  const supportsPopover = typeof HTMLElement !== 'undefined' && Object.prototype.hasOwnProperty.call(HTMLElement.prototype, 'popover');
   if (!region) {
     region = document.createElement('div');
     region.className = 'toast-region';
-    region.setAttribute('aria-live', 'polite');
+    region.setAttribute('role', 'region');
+    region.setAttribute('aria-label', 'Thông báo hệ thống');
+    if (supportsPopover) {
+      region.setAttribute('popover', 'manual');
+    }
     document.body.append(region);
   }
+
+  // Đảm bảo thông báo nổi lên Top Layer (trên cả <dialog> đang mở)
+  if (supportsPopover && typeof region.showPopover === 'function') {
+    try {
+      if (region.matches?.(':popover-open')) {
+        region.hidePopover?.();
+      }
+      region.showPopover();
+    } catch {
+      // Fallback sang hiển thị thông thường
+    }
+  } else {
+    const openDialogs = typeof document.querySelectorAll === 'function' ? [...document.querySelectorAll('dialog[open]')] : [];
+    const topDialog = openDialogs[openDialogs.length - 1];
+    const desiredParent = topDialog || document.body;
+    if (region.parentNode !== desiredParent && typeof desiredParent.append === 'function') {
+      desiredParent.append(region);
+    }
+  }
+
+  // Giới hạn tối đa 4 thông báo chồng nhau để không che màn hình nhỏ
+  const existing = region._children || (region.children ? [...region.children] : []);
+  if (existing.length >= 4 && existing[0]?.remove) {
+    existing[0].remove();
+  }
+
   const item = document.createElement('div');
-  item.className = `toast ${tone}`;
-  item.textContent = message;
+  item.className = `toast ${escapeHtml(tone)}`;
+  item.setAttribute('role', tone === 'error' ? 'alert' : 'status');
+  item.setAttribute('aria-live', tone === 'error' ? 'assertive' : 'polite');
+
+  const msgSpan = document.createElement('span');
+  msgSpan.className = 'toast-message';
+  msgSpan.textContent = String(message || '');
+  item.append(msgSpan);
+
+  let timerId = null;
+  let removed = false;
+  const dismiss = () => {
+    if (removed) return;
+    removed = true;
+    if (timerId) clearTimeout(timerId);
+    item.remove?.();
+    const remaining = region.children ? region.children.length : (region._children?.length || 0);
+    if (remaining === 0 && supportsPopover && typeof region.hidePopover === 'function') {
+      try { region.hidePopover(); } catch {}
+    }
+  };
+
+  if (opts.actionLabel && typeof opts.onAction === 'function') {
+    const actionBtn = document.createElement('button');
+    actionBtn.type = 'button';
+    actionBtn.className = 'toast-action';
+    actionBtn.textContent = opts.actionLabel;
+    actionBtn.addEventListener?.('click', () => {
+      dismiss();
+      try { opts.onAction(); } catch (err) { console.error(err); }
+    });
+    item.append(actionBtn);
+  }
+
+  if (dismissible) {
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'toast-close';
+    closeBtn.setAttribute('aria-label', 'Đóng thông báo');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener?.('click', dismiss);
+    item.append(closeBtn);
+  }
+
+  const startTimer = () => {
+    if (duration <= 0) return;
+    if (timerId) clearTimeout(timerId);
+    timerId = setTimeout(dismiss, duration);
+  };
+  const pauseTimer = () => {
+    if (timerId) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+  };
+
+  item.addEventListener?.('mouseenter', pauseTimer);
+  item.addEventListener?.('mouseleave', startTimer);
+  item.addEventListener?.('focusin', pauseTimer);
+  item.addEventListener?.('focusout', startTimer);
+
   region.append(item);
-  setTimeout(() => item.remove(), 3200);
+  startTimer();
+  return { dismiss };
+}
+
+// ==========================================================================
+// HỆ THỐNG HỘP THOẠI (<dialog>) CHUẨN ACCESSIBILITY & LIGHT-DISMISS
+// ==========================================================================
+const dialogReturnFocus = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+const dialogLightDismissBound = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+
+function restoreDialogFocus(dialogEl) {
+  if (!dialogEl || !dialogReturnFocus) return;
+  const prev = dialogReturnFocus.get(dialogEl);
+  dialogReturnFocus.delete(dialogEl);
+  if (prev && prev !== document.body && prev.isConnected !== false && typeof prev.focus === 'function') {
+    try { prev.focus(); } catch {}
+  }
+}
+
+function attachDialogEnhancements(dialogEl) {
+  if (!dialogEl || !dialogLightDismissBound || dialogLightDismissBound.has(dialogEl)) return;
+  dialogLightDismissBound.add(dialogEl);
+
+  const allowLightDismiss = !dialogEl.hasAttribute?.('data-static-backdrop');
+  if (allowLightDismiss && typeof dialogEl.setAttribute === 'function' && !dialogEl.getAttribute?.('closedby')) {
+    dialogEl.setAttribute('closedby', 'any');
+  }
+
+  // Fallback light-dismiss cho Safari & trình duyệt chưa hỗ trợ thuộc tính closedby
+  const hasNativeClosedBy = typeof HTMLDialogElement !== 'undefined' && ('closedBy' in HTMLDialogElement.prototype);
+  if (allowLightDismiss && !hasNativeClosedBy) {
+    dialogEl.addEventListener?.('click', ev => {
+      if (ev.target !== dialogEl) return;
+      if (typeof dialogEl.getBoundingClientRect !== 'function') return;
+      const rect = dialogEl.getBoundingClientRect();
+      const insideContent =
+        rect.top <= ev.clientY &&
+        ev.clientY <= rect.top + rect.height &&
+        rect.left <= ev.clientX &&
+        ev.clientX <= rect.left + rect.width;
+      if (!insideContent) {
+        closeDialogSafe(dialogEl);
+      }
+    });
+  }
+
+  dialogEl.addEventListener?.('close', () => {
+    restoreDialogFocus(dialogEl);
+    if (dialogEl.dataset?.ephemeral === 'true') {
+      dialogEl.remove?.();
+    }
+  });
 }
 
 // Tiện ích mở/đóng <dialog> an toàn trên mọi trình duyệt và môi trường kiểm thử tự động
-function openDialogSafe(dialogEl) {
+function openDialogSafe(dialogEl, options = {}) {
   if (!dialogEl) return;
+  if (dialogReturnFocus) {
+    const trigger = options.returnFocusTo || document?.activeElement;
+    if (trigger && trigger !== document.body) {
+      dialogReturnFocus.set(dialogEl, trigger);
+    }
+  }
+  attachDialogEnhancements(dialogEl);
+
   if (typeof dialogEl.showModal === 'function') {
     try {
       if (!dialogEl.open) dialogEl.showModal();
@@ -287,20 +550,30 @@ function closeDialogSafe(dialogEl) {
   if (!dialogEl) return;
   if (typeof dialogEl.close === 'function') {
     try {
-      dialogEl.close();
-      return;
+      if (dialogEl.open) {
+        dialogEl.close();
+        return;
+      }
     } catch {
       // Fallback bên dưới
     }
   }
+  const wasOpen = Boolean(dialogEl.open);
   dialogEl.open = false;
   if (typeof dialogEl.removeAttribute === 'function') dialogEl.removeAttribute('open');
+  if (wasOpen) {
+    restoreDialogFocus(dialogEl);
+    if (dialogEl.dataset?.ephemeral === 'true') {
+      dialogEl.remove?.();
+    }
+  }
 }
 
 window.openDialogSafe = openDialogSafe;
 window.closeDialogSafe = closeDialogSafe;
 
 // Hộp thoại xác nhận đồng bộ giao diện MenuMind (thay thế window.confirm thô cứng)
+let activeConfirmCancel = null;
 function confirmAction(options = {}) {
   const opts = typeof options === 'string' ? { message: options } : (options || {});
   const title = opts.title || 'Xác nhận thao tác';
@@ -318,6 +591,12 @@ function confirmAction(options = {}) {
     return Promise.resolve(typeof window.confirm === 'function' ? window.confirm(message) : true);
   }
 
+  // Giải phóng hộp thoại xác nhận cũ (nếu có) để tránh Promise treo vô hạn
+  if (typeof activeConfirmCancel === 'function') {
+    const prevCancel = activeConfirmCancel;
+    activeConfirmCancel = null;
+    prevCancel();
+  }
   document.querySelector('#menumind-confirm-dialog')?.remove();
 
   return new Promise(resolve => {
@@ -325,14 +604,17 @@ function confirmAction(options = {}) {
     const dialogEl = document.createElement('dialog');
     dialogEl.id = 'menumind-confirm-dialog';
     dialogEl.className = 'confirm-dialog';
+    dialogEl.dataset.ephemeral = 'true';
+    dialogEl.setAttribute('role', tone === 'danger' ? 'alertdialog' : 'dialog');
     dialogEl.setAttribute('aria-labelledby', 'confirm-dialog-title');
+    dialogEl.setAttribute('aria-describedby', 'confirm-dialog-message');
     dialogEl.innerHTML = `
       <div class="dialog-head">
         <h2 id="confirm-dialog-title">${escapeHtml(title)}</h2>
         <button type="button" class="icon-button" data-confirm-cancel aria-label="Đóng">×</button>
       </div>
       <div class="dialog-body">
-        <p style="margin:0;color:var(--ink);font-size:.9rem;line-height:1.55;">${escapeHtml(message)}</p>
+        <p id="confirm-dialog-message" class="confirm-dialog-message">${escapeHtml(message)}</p>
         <div class="dialog-actions">
           <button type="button" class="button quiet" data-confirm-cancel>${escapeHtml(cancelLabel)}</button>
           <button type="button" class="button ${tone === 'danger' ? 'danger' : 'primary'}" data-confirm-ok>${escapeHtml(confirmLabel)}</button>
@@ -343,10 +625,13 @@ function confirmAction(options = {}) {
     const finish = result => {
       if (settled) return;
       settled = true;
+      if (activeConfirmCancel === cancelPending) activeConfirmCancel = null;
       closeDialogSafe(dialogEl);
       dialogEl.remove?.();
       resolve(result);
     };
+    const cancelPending = () => finish(false);
+    activeConfirmCancel = cancelPending;
 
     dialogEl.addEventListener?.('click', ev => {
       const target = ev.target?.closest?.('button');
@@ -364,7 +649,9 @@ function confirmAction(options = {}) {
 
     document.body.append(dialogEl);
     openDialogSafe(dialogEl);
-    dialogEl.querySelector?.('[data-confirm-ok]')?.focus?.();
+    // Với thao tác nguy hiểm (xóa / hủy / đặt lại), ưu tiên focus nút Hủy để tránh Enter nhầm
+    const focusSel = opts.initialFocus || (tone === 'danger' ? '[data-confirm-cancel]' : '[data-confirm-ok]');
+    dialogEl.querySelector?.(focusSel)?.focus?.();
   });
 }
 
@@ -395,27 +682,172 @@ function getQrSession() {
   try { return JSON.parse(sessionStorage.getItem('menumind:qr-session') || 'null'); } catch { return null; }
 }
 
+function isBrowseOnlyMode() {
+  const params = new URLSearchParams(location.search);
+  if (sanitizeTableCode(params.get('table'))) return false;
+  if (sessionStorage.getItem('menumind:table-confirmed') === '1') return false;
+  const qr = getQrSession();
+  if (qr?.confirmed) return false;
+  return true;
+}
+window.isBrowseOnlyMode = isBrowseOnlyMode;
+
 function getActiveTable() {
   const params = new URLSearchParams(location.search);
-  const fromUrl = params.get('table');
-  if (fromUrl) return fromUrl.trim().toUpperCase();
+  const fromUrl = sanitizeTableCode(params.get('table'));
+  if (fromUrl) return fromUrl;
   const qr = getQrSession();
-  if (qr?.table) return String(qr.table).trim().toUpperCase();
-  return (sessionStorage.getItem('menumind:table') || 'A01').trim().toUpperCase();
+  const fromQr = sanitizeTableCode(qr?.table);
+  if (fromQr) return fromQr;
+  return sanitizeTableCode(sessionStorage.getItem('menumind:table')) || 'A01';
 }
 
-function setActiveTable(tableCode, token = '') {
-  const code = String(tableCode || 'A01').trim().toUpperCase();
+function setActiveTable(tableCode, token = '', markConfirmed = true) {
+  const code = sanitizeTableCode(tableCode) || 'A01';
   sessionStorage.setItem('menumind:table', code);
+  if (markConfirmed) {
+    sessionStorage.setItem('menumind:table-confirmed', '1');
+  }
   const session = typeof ensureTableSession === 'function'
     ? ensureTableSession(code, false)
     : { table_code: code, token: token || `qr-${code.toLowerCase()}` };
   const finalToken = token || session.token;
-  sessionStorage.setItem('menumind:qr-session', JSON.stringify({ table: code, token: finalToken }));
+  sessionStorage.setItem('menumind:qr-session', JSON.stringify({
+    table: code,
+    token: finalToken,
+    confirmed: Boolean(markConfirmed)
+  }));
   if (typeof updateRolePill === 'function') updateRolePill();
   if (typeof updateCartCount === 'function') updateCartCount();
   return { table: code, token: finalToken };
 }
+
+// Hộp thoại chọn bàn thân thiện cho thực khách (không bao giờ đẩy khách sang trang Đăng nhập nhân viên)
+function showTablePickerDialog(options = {}) {
+  if (!document?.body || typeof document.createElement !== 'function') return;
+  document.querySelector('#diner-table-picker-dialog')?.remove();
+
+  const tables = getStore('tables', appData.tables || []);
+  const currentTable = getActiveTable();
+  const isBrowsing = isBrowseOnlyMode();
+  const titleText = options.title || (isBrowsing ? 'Chọn bàn để bắt đầu gọi món' : `Bàn hiện tại: ${currentTable}`);
+  const descText = options.message || 'Chọn bàn trống bạn đang ngồi (hoặc nhập mã bàn trên thẻ QR) để gửi món đúng bàn.';
+
+  const availableTables = tables.filter(t => t.status === 'available');
+  const occupiedTables = tables.filter(t => t.status === 'occupied');
+
+  const dialogEl = document.createElement('dialog');
+  dialogEl.id = 'diner-table-picker-dialog';
+  dialogEl.className = 'table-picker-dialog';
+  dialogEl.dataset.ephemeral = 'true';
+  dialogEl.setAttribute('aria-labelledby', 'table-picker-title');
+  dialogEl.innerHTML = `
+    <div class="dialog-head">
+      <h2 id="table-picker-title">${escapeHtml(titleText)}</h2>
+      <button type="button" class="icon-button" data-close="diner-table-picker-dialog" aria-label="Đóng">×</button>
+    </div>
+    <div class="dialog-body">
+      <p style="margin:0;color:var(--muted);font-size:.86rem;">${escapeHtml(descText)}</p>
+      <form id="diner-table-code-form" class="table-code-entry">
+        <label for="diner-table-code-input">Nhập mã bàn trên mã QR (ví dụ: A01, B01)</label>
+        <div class="table-code-row">
+          <input id="diner-table-code-input" name="code" type="text" maxlength="10" placeholder="Ví dụ: A01" value="${isBrowsing ? '' : escapeHtml(currentTable)}" autocomplete="off">
+          <button type="submit" class="button primary small">Xác nhận bàn</button>
+        </div>
+        <span class="field-error" id="err-table-picker" role="alert"></span>
+      </form>
+      ${availableTables.length ? `
+        <div class="picker-section">
+          <p class="kicker" style="margin-bottom:8px;">Bàn trống sẵn sàng (${availableTables.length})</p>
+          <div class="picker-table-chips">
+            ${availableTables.map(t => `
+              <button type="button" class="picker-chip ${!isBrowsing && t.id === currentTable ? 'active' : ''}" data-pick-table="${escapeHtml(t.id)}">
+                <strong>Bàn ${escapeHtml(t.id)}</strong>
+                <small>${escapeHtml(t.zone)} · ${t.seats} chỗ</small>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+      ${occupiedTables.length ? `
+        <details class="picker-occupied-details">
+          <summary>Ngồi ghép vào bàn đang phục vụ (${occupiedTables.length})</summary>
+          <div class="picker-table-chips" style="margin-top:10px;">
+            ${occupiedTables.map(t => `
+              <button type="button" class="picker-chip occupied ${!isBrowsing && t.id === currentTable ? 'active' : ''}" data-pick-table="${escapeHtml(t.id)}" data-pick-occupied="1">
+                <strong>Bàn ${escapeHtml(t.id)}</strong>
+                <small>${escapeHtml(t.zone)} · Đang dùng</small>
+              </button>
+            `).join('')}
+          </div>
+        </details>
+      ` : ''}
+      <div class="dialog-actions">
+        <button type="button" class="button quiet" data-close="diner-table-picker-dialog">Tiếp tục xem tham khảo</button>
+      </div>
+    </div>
+  `;
+
+  const applySelection = code => {
+    const clean = sanitizeTableCode(code);
+    const errEl = dialogEl.querySelector('#err-table-picker');
+    const target = tables.find(t => t.id === clean);
+    if (!clean || !target) {
+      if (errEl) {
+        errEl.textContent = `Không tìm thấy mã bàn "${code}". Vui lòng kiểm tra lại thẻ QR trên bàn.`;
+        errEl.classList.add('active');
+      }
+      return;
+    }
+    if (target.status === 'cleaning') {
+      if (errEl) {
+        errEl.textContent = `Bàn ${clean} đang được dọn dẹp. Vui lòng chọn bàn sẵn sàng khác.`;
+        errEl.classList.add('active');
+      }
+      return;
+    }
+    if (target.status === 'reserved') {
+      if (errEl) {
+        errEl.textContent = `Bàn ${clean} đã có khách đặt trước. Vui lòng hỏi nhân viên lễ tân hoặc chọn bàn trống.`;
+        errEl.classList.add('active');
+      }
+      return;
+    }
+    if (target.status === 'available') {
+      target.status = 'occupied';
+      setStore('tables', tables, false, { tableCode: clean });
+    }
+    const qr = setActiveTable(clean, '', true);
+    window.__qrSessionWarning = null;
+    closeDialogSafe(dialogEl);
+    toast(`Đã kết nối Bàn ${clean} (${target.zone})`);
+    if (typeof options.onSelect === 'function') {
+      options.onSelect(qr);
+    } else if (typeof currentRenderFn === 'function') {
+      currentRenderFn();
+    }
+  };
+
+  dialogEl.addEventListener?.('click', ev => {
+    const pickBtn = ev.target?.closest?.('[data-pick-table]');
+    if (pickBtn) {
+      applySelection(pickBtn.dataset.pickTable);
+    }
+  });
+
+  dialogEl.addEventListener?.('submit', ev => {
+    if (ev.target?.id === 'diner-table-code-form') {
+      ev.preventDefault();
+      const val = dialogEl.querySelector('#diner-table-code-input')?.value || '';
+      applySelection(val);
+    }
+  });
+
+  document.body.append(dialogEl);
+  openDialogSafe(dialogEl);
+  dialogEl.querySelector?.('#diner-table-code-input')?.focus?.();
+}
+window.showTablePickerDialog = showTablePickerDialog;
 
 function roleHome(role) {
   return ({
@@ -427,9 +859,9 @@ function roleHome(role) {
 }
 
 const protectedRoles = {
-  'kitchen-board': ['kitchen', 'admin'],
-  'kitchen-detail': ['kitchen', 'admin'],
-  'kitchen-alerts': ['kitchen', 'admin'],
+  'kitchen-board': ['kitchen', 'manager', 'admin'],
+  'kitchen-detail': ['kitchen', 'manager', 'admin'],
+  'kitchen-alerts': ['kitchen', 'manager', 'admin'],
   'manager-menu': ['manager', 'admin'],
   'manager-payments': ['manager', 'service', 'admin'],
   'manager-feedback': ['manager', 'admin'],
@@ -495,7 +927,7 @@ function guardPage() {
   const liveStaff = staffList.find(s => String(s.email).toLowerCase() === String(session.staff.email).toLowerCase());
   if (liveStaff && liveStaff.status === 'inactive') {
     sessionStorage.removeItem('menumind:session');
-    location.href = `${ROOT}/pages/login.html`;
+    location.href = `${ROOT}/pages/login.html?reason=inactive`;
     return false;
   }
   if (liveStaff && liveStaff.role !== session.staff.role) {
@@ -555,8 +987,20 @@ async function ensureQrOrderingOpen() {
   const tables = getStore('tables', appData.tables || []);
   const tableObj = tables.find(t => t.id === tableCode);
 
+  if (tables.length > 0 && !tableObj) {
+    const error = new Error(`Mã bàn ${tableCode} không tồn tại trong sơ đồ nhà hàng.`);
+    error.code = 'ORDER_LOCKED';
+    throw error;
+  }
+
   if (tableObj && tableObj.status === 'cleaning') {
     const error = new Error(`Bàn ${tableCode} đang được nhân viên dọn dẹp. Vui lòng chọn bàn khác hoặc chờ cấp phiên mới.`);
+    error.code = 'ORDER_LOCKED';
+    throw error;
+  }
+
+  if (window.__qrSessionWarning) {
+    const error = new Error(window.__qrSessionWarning.message || 'Phiên QR đã hết hạn. Vui lòng quét lại mã QR mới tại bàn.');
     error.code = 'ORDER_LOCKED';
     throw error;
   }
@@ -581,9 +1025,11 @@ function showQrDialog(table, token, expiresAt) {
   url.searchParams.set('id', token);
   const dialogEl = document.createElement('dialog');
   dialogEl.id = 'qr-session-dialog';
+  dialogEl.dataset.ephemeral = 'true';
+  dialogEl.setAttribute('aria-labelledby', 'qr-session-title');
   dialogEl.innerHTML = `
     <div class="dialog-head">
-      <h2>QR gọi món · Bàn ${escapeHtml(table)}</h2>
+      <h2 id="qr-session-title">QR gọi món · Bàn ${escapeHtml(table)}</h2>
       <button class="icon-button" type="button" data-close="qr-session-dialog" aria-label="Đóng">×</button>
     </div>
     <div class="dialog-body">
@@ -634,7 +1080,7 @@ function showQrDialog(table, token, expiresAt) {
 // Hộp thoại Xem & In Phiếu Tạm Tính / Hóa Đơn Thanh Toán theo đúng Phiên Bàn
 function showReceiptDialog(tableCode = getActiveTable(), paymentId = '') {
   document.querySelector('#receipt-dialog')?.remove();
-  const code = String(tableCode || 'A01').trim().toUpperCase();
+  const code = sanitizeTableCode(tableCode) || 'A01';
   const settings = getStore('settings', null) || {};
   const restaurantName = settings.name || 'MenuMind Bistro';
   const restaurantPhone = settings.phone || '024 7300 1220';
@@ -646,6 +1092,14 @@ function showReceiptDialog(tableCode = getActiveTable(), paymentId = '') {
     ? payments.find(p => p.id === paymentId)
     : getTablePayment(code);
 
+  const isArchivedStandalonePaid = Boolean(
+    paymentId &&
+    payment &&
+    payment.status === 'paid' &&
+    (!Array.isArray(payment.orderIds) || payment.orderIds.length === 0) &&
+    !payment.dining_session_id
+  );
+
   let targetOrders = [];
   if (payment && Array.isArray(payment.orderIds) && payment.orderIds.length > 0) {
     const idSet = new Set(payment.orderIds);
@@ -653,7 +1107,8 @@ function showReceiptDialog(tableCode = getActiveTable(), paymentId = '') {
   } else if (payment && payment.dining_session_id) {
     targetOrders = allOrders.filter(o => o.diningSessionId === payment.dining_session_id && o.status !== 'cancelled');
   }
-  if (!targetOrders.length) {
+  // Chỉ fallback sang đơn phiên hiện tại nếu KHÔNG phải hóa đơn lịch sử đã chốt của lượt khách trước
+  if (!targetOrders.length && !isArchivedStandalonePaid) {
     targetOrders = getSessionOrders(code).filter(o => o.status !== 'cancelled');
   }
 
@@ -662,7 +1117,7 @@ function showReceiptDialog(tableCode = getActiveTable(), paymentId = '') {
   targetOrders.forEach(order => {
     (order.items || []).forEach(line => {
       const m = menuItems.find(item => item.id === line.menuId);
-      const name = m?.name || line.menuId;
+      const name = line.name || m?.name || line.menuId;
       const unitPrice = Number(line.unitPrice || m?.price || 0);
       const qty = Math.max(1, Number(line.qty) || 1);
       const key = `${line.menuId}|${unitPrice}`;
@@ -679,9 +1134,11 @@ function showReceiptDialog(tableCode = getActiveTable(), paymentId = '') {
   const computedServiceFee = Math.round(computedSubtotal * 0.05);
   const computedTotal = computedSubtotal + computedServiceFee;
 
-  const finalTotal = computedTotal > 0 ? computedTotal : Number(payment?.amount || 0);
-  const displaySubtotal = computedSubtotal > 0 ? computedSubtotal : Math.round(finalTotal / 1.05);
-  const displayServiceFee = computedSubtotal > 0 ? computedServiceFee : Math.max(0, finalTotal - displaySubtotal);
+  const finalTotal = isArchivedStandalonePaid
+    ? Number(payment?.amount || 0)
+    : (computedTotal > 0 ? computedTotal : Number(payment?.amount || 0));
+  const displaySubtotal = (!isArchivedStandalonePaid && computedSubtotal > 0) ? computedSubtotal : Math.round(finalTotal / 1.05);
+  const displayServiceFee = (!isArchivedStandalonePaid && computedSubtotal > 0) ? computedServiceFee : Math.max(0, finalTotal - displaySubtotal);
 
   const methodLabels = { cash: 'Tiền mặt', card: 'Thẻ tín dụng / POS', bank_transfer: 'Chuyển khoản QR' };
   const refLabel = payment?.reference || `TAMTINH-${code}`;
@@ -693,10 +1150,13 @@ function showReceiptDialog(tableCode = getActiveTable(), paymentId = '') {
   const rowsHtml = lineItems.length
     ? lineItems.map(item => `
         <tr>
-          <td>${escapeHtml(item.name)}</td>
-          <td style="text-align:center;">${item.qty}</td>
-          <td style="text-align:right;">${money(item.unitPrice)}</td>
-          <td style="text-align:right;"><strong>${money(item.unitPrice * item.qty)}</strong></td>
+          <td>
+            <span>${escapeHtml(item.name)}</span>
+            <small class="receipt-mobile-unit">${item.qty} × ${money(item.unitPrice)}</small>
+          </td>
+          <td class="col-qty">${item.qty}</td>
+          <td class="col-unit">${money(item.unitPrice)}</td>
+          <td class="col-total"><strong>${money(item.unitPrice * item.qty)}</strong></td>
         </tr>
       `).join('')
     : `<tr><td colspan="4" style="text-align:center;color:var(--muted);">Hóa đơn lưu trữ theo tổng thanh toán phiên (${money(finalTotal)})</td></tr>`;
@@ -704,6 +1164,7 @@ function showReceiptDialog(tableCode = getActiveTable(), paymentId = '') {
   const dialogEl = document.createElement('dialog');
   dialogEl.id = 'receipt-dialog';
   dialogEl.className = 'receipt-dialog';
+  dialogEl.dataset.ephemeral = 'true';
   dialogEl.setAttribute('aria-labelledby', 'receipt-dialog-title');
   dialogEl.innerHTML = `
     <div class="dialog-head">
@@ -718,20 +1179,23 @@ function showReceiptDialog(tableCode = getActiveTable(), paymentId = '') {
         <div>
           <span>Mã phiếu: <strong>${escapeHtml(refLabel)}</strong></span>
           <small>Hotline: ${escapeHtml(restaurantPhone)} · Thời gian: ${escapeHtml(issuedTime)}</small>
+          ${payment?.confirmed_by ? `<small>Thu ngân xác nhận: ${escapeHtml(payment.confirmed_by)}</small>` : ''}
         </div>
         <div>${statusBadge}</div>
       </div>
-      <table class="receipt-table">
-        <thead>
-          <tr>
-            <th>Món dùng</th>
-            <th style="text-align:center;">SL</th>
-            <th style="text-align:right;">Đơn giá</th>
-            <th style="text-align:right;">Thành tiền</th>
-          </tr>
-        </thead>
-        <tbody>${rowsHtml}</tbody>
-      </table>
+      <div class="receipt-table-wrap">
+        <table class="receipt-table">
+          <thead>
+            <tr>
+              <th scope="col">Món dùng</th>
+              <th scope="col" class="col-qty">SL</th>
+              <th scope="col" class="col-unit">Đơn giá</th>
+              <th scope="col" class="col-total">Thành tiền</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
       <dl class="receipt-totals">
         <div><dt>Tạm tính (${targetOrders.length || 1} lần gọi)</dt><dd>${money(displaySubtotal)}</dd></div>
         <div><dt>Phí phục vụ (5%)</dt><dd>${money(displayServiceFee)}</dd></div>
@@ -753,20 +1217,50 @@ window.showReceiptDialog = showReceiptDialog;
 
 async function guardQrOrder() {
   if (!new Set(['menu', 'dish-detail', 'cart', 'status']).has(PAGE)) return true;
+  window.__qrSessionWarning = null;
   const params = new URLSearchParams(location.search);
-  const urlTable = params.get('table')?.trim().toUpperCase();
-  const urlToken = params.get('id')?.trim();
+  const rawUrlTable = params.get('table');
+  const urlTable = sanitizeTableCode(rawUrlTable);
+  const urlToken = params.get('id')?.trim() || '';
 
   let qr = getQrSession();
-  if (urlTable) {
-    qr = setActiveTable(urlTable, urlToken || '');
-  } else if (!qr?.table) {
-    qr = setActiveTable(sessionStorage.getItem('menumind:table') || 'A01');
+  if (rawUrlTable !== null) {
+    if (!urlTable) {
+      window.__qrSessionWarning = {
+        table: String(rawUrlTable).slice(0, 20),
+        reason: 'invalid-table',
+        message: 'Mã bàn trên đường dẫn QR không hợp lệ. Vui lòng quét lại mã QR tại bàn hoặc chọn bàn trống.'
+      };
+    } else {
+      const valid = typeof validateQrSession === 'function'
+        ? await validateQrSession(urlTable, urlToken)
+        : true;
+      if (!valid) {
+        const tables = getStore('tables', appData.tables || []);
+        const tObj = tables.find(t => t.id === urlTable);
+        let msg = `Phiên QR của Bàn ${urlTable} đã hết hạn hoặc bị đóng. Vui lòng quét mã QR mới tại bàn.`;
+        if (!tObj) msg = `Bàn ${urlTable} không tồn tại trong sơ đồ nhà hàng. Vui lòng chọn bàn hợp lệ.`;
+        else if (tObj.status === 'cleaning') msg = `Bàn ${urlTable} đang được nhân viên dọn dẹp. Vui lòng chọn bàn khác hoặc chờ cấp QR mới.`;
+        window.__qrSessionWarning = { table: urlTable, reason: 'expired-or-invalid', message: msg };
+        sessionStorage.setItem('menumind:table', urlTable);
+      } else {
+        qr = setActiveTable(urlTable, urlToken, true);
+      }
+    }
+  } else if (qr?.table) {
+    sessionStorage.setItem('menumind:table', sanitizeTableCode(qr.table) || 'A01');
   } else {
-    sessionStorage.setItem('menumind:table', qr.table);
+    const existingTable = sanitizeTableCode(sessionStorage.getItem('menumind:table'));
+    if (existingTable) {
+      qr = setActiveTable(existingTable, '', sessionStorage.getItem('menumind:table-confirmed') === '1');
+    } else {
+      // Chế độ xem thực đơn tham khảo ban đầu — chưa gán cứng vào một bàn
+      sessionStorage.setItem('menumind:table', 'A01');
+    }
   }
 
-  const tablePayment = getTablePayment(qr.table);
+  const activeCode = getActiveTable();
+  const tablePayment = getTablePayment(activeCode);
   if (tablePayment) {
     localStorage.setItem('menumind:payment', JSON.stringify(tablePayment));
   } else {
@@ -809,7 +1303,8 @@ function statusLabel(s) {
 }
 
 function badge(s) {
-  return `<span class="status ${s}">${statusLabel(s)}</span>`;
+  const safeClass = String(s || '').replace(/[^a-z0-9_-]/gi, '');
+  return `<span class="status ${escapeHtml(safeClass)}">${escapeHtml(statusLabel(s))}</span>`;
 }
 
 function isAlreadySeeded() {
@@ -914,10 +1409,11 @@ function cacheData(data) {
   });
 }
 
-// Kiểm tra người dùng có đang gõ phím trong bất kỳ ô nhập/tìm kiếm, sửa nội dung AI hoặc mở hộp thoại không
+// Kiểm tra người dùng có đang gõ phím, có biểu mẫu chưa lưu (dirty), sửa nội dung AI hoặc mở hộp thoại không
 function isUserInteractingWithForm() {
   if (document.querySelector('dialog[open]')) return true;
   if (document.querySelector('details[open]')) return true;
+  if (document.querySelector('[data-dirty="true"]')) return true;
   const active = document.activeElement;
   if (!active || active === document.body) return false;
   if (active.isContentEditable) return true;
@@ -929,15 +1425,26 @@ function isUserInteractingWithForm() {
   return false;
 }
 
+let pendingRenderQueued = false;
 function triggerRealtimeRender(changedKey = '') {
-  refreshAppDataFromStorage();
-  applySystemSettingsToDOM();
-  if (typeof updateCartCount === 'function') updateCartCount();
-  if (typeof updateRolePill === 'function') updateRolePill();
-  if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
+  if (pendingRenderQueued) return;
+  pendingRenderQueued = true;
+  const flush = () => {
+    pendingRenderQueued = false;
+    refreshAppDataFromStorage();
+    applySystemSettingsToDOM();
+    if (typeof updateCartCount === 'function') updateCartCount();
+    if (typeof updateRolePill === 'function') updateRolePill();
+    if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
 
-  if (typeof currentRenderFn === 'function' && !isUserInteractingWithForm()) {
-    currentRenderFn();
+    if (typeof currentRenderFn === 'function' && !isUserInteractingWithForm()) {
+      currentRenderFn();
+    }
+  };
+  if (typeof queueMicrotask === 'function') {
+    queueMicrotask(flush);
+  } else {
+    Promise.resolve().then(flush);
   }
 }
 
@@ -948,14 +1455,17 @@ if (realtimeChannel) {
     if (!data || data.type !== 'store:update') return;
     triggerRealtimeRender(data.key);
 
+    const activeTable = getActiveTable();
+    const matchesTable = !data.tableCode || String(data.tableCode).toUpperCase() === activeTable;
+
     if (data.key === 'orders' && ['kitchen-board', 'kitchen-alerts'].includes(PAGE) && data.sourcePage === 'cart') {
       toast('🔔 Có đơn gọi món mới vừa gửi vào bếp!', 'info');
     } else if (data.key === 'payments' && PAGE === 'manager-payments' && data.sourcePage === 'status') {
       toast('💳 Có bàn vừa gửi yêu cầu thanh toán mới!', 'info');
-    } else if (data.key === 'orders' && PAGE === 'status' && data.sourcePage?.startsWith('kitchen')) {
-      toast('🍽️ Tiến độ món ăn của bàn bạn vừa được cập nhật!', 'info');
-    } else if (data.key === 'payments' && PAGE === 'status' && data.sourcePage === 'manager-payments') {
-      toast('✓ Nhân viên đã xác nhận thanh toán cho bàn của bạn!');
+    } else if (data.key === 'orders' && PAGE === 'status' && data.sourcePage?.startsWith('kitchen') && matchesTable) {
+      toast(`🍽️ Tiến độ món ăn Bàn ${activeTable} vừa được cập nhật!`, 'info');
+    } else if (data.key === 'payments' && PAGE === 'status' && data.sourcePage === 'manager-payments' && matchesTable) {
+      toast(`✓ Thu ngân đã xác nhận thanh toán cho Bàn ${activeTable}!`);
     }
   };
 }
@@ -966,14 +1476,41 @@ window.addEventListener('storage', event => {
   triggerRealtimeRender(shortKey);
 });
 
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && typeof currentRenderFn === 'function') {
+      triggerRealtimeRender('visibility');
+    }
+  });
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
+  if (typeof AbortController === 'undefined') {
+    return fetch(url, options);
+  }
+  const ctrl = new AbortController();
+  const id = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(id);
+  }
+}
+
 async function bootPage(renderPage) {
   currentRenderFn = renderPage;
   getBootTimestamp();
   const alreadySeeded = isAlreadySeeded();
 
+  // Đảm bảo skip-link focus hoạt động nhất quán trên mọi màn hình
+  const mainEl = document.querySelector('#main-content');
+  if (mainEl && typeof mainEl.setAttribute === 'function' && !mainEl.hasAttribute?.('tabindex')) {
+    mainEl.setAttribute('tabindex', '-1');
+  }
+
   // 1. Nạp dữ liệu mẫu lần đầu từ app-data.json nhưng bảo toàn mọi chỉnh sửa của người dùng ở các lần tải sau
   try {
-    const res = await fetch(`${ROOT}/assets/data/app-data.json`, { cache: 'no-store' });
+    const res = await fetchWithTimeout(`${ROOT}/assets/data/app-data.json`, { cache: 'no-store' }, 4000);
     if (res.ok) {
       const localSeed = await res.json();
       setStore('seed', localSeed, true);
@@ -1041,15 +1578,34 @@ async function bootPage(renderPage) {
   applySystemSettingsToDOM();
   renderPage();
   if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
+  if (typeof updateRolePill === 'function') updateRolePill();
 
-  // Bộ đếm nhịp thời gian thực (cập nhật thời gian chờ mỗi 15 giây)
+  // Bộ đếm nhịp thời gian thực (tạm dừng khi tab ẩn để tiết kiệm pin & không phá biểu mẫu)
   if (realtimeTickerId) clearInterval(realtimeTickerId);
   realtimeTickerId = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     if (['home', 'status', 'kitchen-board', 'kitchen-detail', 'kitchen-alerts', 'admin-sales', 'manager-tables', 'manager-payments'].includes(PAGE)) {
       triggerRealtimeRender('tick');
     }
   }, 15000);
 }
+
+// Chỉ đặt lại cấu hình hiển thị (an toàn — không xóa đơn hàng, nhân sự hay thực đơn)
+function resetSettingsOnly(defaults = null) {
+  const fallbackSettings = defaults || {
+    name: 'MenuMind Bistro',
+    phone: '024 7300 1220',
+    currency: 'VND',
+    alerts: true,
+    alertTime: 15,
+    dark: false,
+    language: 'vi'
+  };
+  setStore('settings', { ...fallbackSettings, updatedAt: new Date().toISOString() });
+  applySystemSettingsToDOM();
+  return fallbackSettings;
+}
+window.resetSettingsOnly = resetSettingsOnly;
 
 // Khôi phục toàn bộ dữ liệu mẫu nhà hàng về trạng thái sạch ban đầu
 async function resetAllRestaurantData() {
@@ -1062,7 +1618,9 @@ async function resetAllRestaurantData() {
     }
   }
   keysToClear.forEach(k => localStorage.removeItem(k));
-  localStorage.setItem('menumind:bootTime', String(Date.now()));
+  const nowStr = String(Date.now());
+  localStorage.setItem('menumind:bootTime', nowStr);
+  try { sessionStorage.setItem('menumind:bootTime', nowStr); } catch {}
 
   setStore('seed', seed, true);
   DATA_ENTITY_KEYS.forEach(key => {
@@ -1079,11 +1637,11 @@ async function resetAllRestaurantData() {
 window.resetAllRestaurantData = resetAllRestaurantData;
 
 // Global modal & interaction listeners
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const b = e.target.closest('button, a');
   if (!b) return;
   if (b.dataset.open) {
-    openDialogSafe(document.querySelector(`#${b.dataset.open}`));
+    openDialogSafe(document.querySelector(`#${b.dataset.open}`), { returnFocusTo: b });
   }
   if (b.dataset.close) {
     closeDialogSafe(document.querySelector(`#${b.dataset.close}`));
@@ -1094,11 +1652,38 @@ document.addEventListener('click', e => {
   if (b.hasAttribute('data-print-receipt')) {
     printDialogWithMode('print-receipt');
   }
+  if (b.hasAttribute('data-copy-qr')) {
+    const input = document.querySelector('#qr-order-url');
+    if (input) {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(input.value || '');
+        } else {
+          input.select?.();
+          document.execCommand?.('copy');
+        }
+        toast('Đã sao chép liên kết QR vào bộ nhớ tạm');
+      } catch {
+        input.select?.();
+        document.execCommand?.('copy');
+        toast('Đã chọn liên kết QR để sao chép');
+      }
+    }
+  }
+  if (b.hasAttribute('data-open-table-picker')) {
+    e.preventDefault();
+    showTablePickerDialog();
+  }
 });
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    document.querySelectorAll('dialog[open]').forEach(d => closeDialogSafe(d));
+    const openDialogs = [...document.querySelectorAll('dialog[open]')];
+    const topmost = openDialogs[openDialogs.length - 1];
+    if (topmost) {
+      e.preventDefault();
+      closeDialogSafe(topmost);
+    }
   }
 });
 

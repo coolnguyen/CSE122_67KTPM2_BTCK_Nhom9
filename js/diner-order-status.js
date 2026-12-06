@@ -2,10 +2,53 @@
 // js/diner-order-status.js - Theo dõi tiến độ đơn, Thanh toán & Đánh giá thời gian thực
 // ==========================================================================
 
+let selectedPaymentMethod = '';
+const RATING_CAPTIONS = {
+  1: '1/5 — Chưa hài lòng',
+  2: '2/5 — Cần cải thiện',
+  3: '3/5 — Bình thường',
+  4: '4/5 — Hài lòng',
+  5: '5/5 — Rất hài lòng'
+};
+
+function getSavedPaymentMethod(table, payment) {
+  if (payment?.method) return payment.method;
+  if (selectedPaymentMethod) return selectedPaymentMethod;
+  if (typeof draftStore !== 'undefined') {
+    const saved = draftStore.get(`pay-method:${table}`, '');
+    if (saved) return saved;
+  }
+  return 'cash';
+}
+
+function savePaymentMethodChoice(table, method) {
+  selectedPaymentMethod = method;
+  if (typeof draftStore !== 'undefined') {
+    draftStore.set(`pay-method:${table}`, method);
+  }
+}
+
+function humanOrderHeadline(order, menuItems) {
+  const maxItemPrep = Math.max(
+    10,
+    ...(order.items || []).map(x => Number(menuItems.find(m => m.id === x.menuId)?.time) || 12)
+  );
+  const elapsed = getOrderWait(order);
+  const remain = Math.max(2, maxItemPrep - elapsed);
+
+  if (order.status === 'new') return `Bếp đã nhận đơn · Dự kiến ~${maxItemPrep} phút`;
+  if (order.status === 'cooking') return `Đang chế biến · Còn khoảng ${remain} phút`;
+  if (order.status === 'ready') return 'Món đã xong · Sẵn sàng mang ra bàn';
+  if (order.status === 'served') return 'Đã phục vụ đầy đủ tại bàn';
+  if (order.status === 'cancelled') return 'Đơn đã hủy';
+  return statusLabel(order.status);
+}
+
 function paymentPanel(orders, table) {
   const payment = getTablePayment(table);
   const activeOrders = orders.filter(o => o.status !== 'cancelled');
   const total = activeOrders.reduce((sum, o) => sum + calculateOrderTotal(o), 0);
+  const isStaff = typeof hasStaffSession === 'function' ? hasStaffSession() : false;
 
   if (payment?.status === 'paid') {
     return `
@@ -18,16 +61,31 @@ function paymentPanel(orders, table) {
           <button type="button" class="button quiet full" data-action="open-receipt" style="margin:0;">
             🧾 Xem &amp; In phiếu hóa đơn
           </button>
-          <button type="button" class="button primary full" data-action="start-new-session" style="margin:0;">
-            ↻ Mở lượt khách mới tại Bàn ${escapeHtml(table)}
-          </button>
+          ${isStaff
+            ? `<button type="button" class="button primary full" data-action="start-new-session" style="margin:0;">
+                 ↻ Mở lượt khách mới tại Bàn ${escapeHtml(table)}
+               </button>`
+            : `<a class="button primary full" href="../index.html" style="margin:0;">Về trang chủ MenuMind</a>`
+          }
         </div>
+      </section>
+    `;
+  }
+
+  if (total <= 0) {
+    return `
+      <section class="surface payment-panel">
+        <p class="kicker">Thanh toán phiên Bàn ${escapeHtml(table)}</p>
+        <h2>Chưa phát sinh chi phí</h2>
+        <p class="fine-print" style="text-align:left;">Tất cả đơn trong phiên đã được hủy hoặc chưa có món nào cần thanh toán.</p>
+        <a class="button primary full" href="diner-menu.html">Chọn món mới</a>
       </section>
     `;
   }
 
   const pending = payment?.status === 'pending';
   const methodLabels = { cash: 'Tiền mặt', card: 'Thẻ tín dụng', bank_transfer: 'Chuyển khoản' };
+  const currentMethod = getSavedPaymentMethod(table, payment);
 
   return `
     <form id="payment-form" class="surface payment-panel">
@@ -37,53 +95,63 @@ function paymentPanel(orders, table) {
         <strong>${money(total)}</strong>
       </div>
       ${pending ? `
-        <div class="order-lock-notice" style="margin-bottom:14px;padding:12px;border-radius:8px;background:var(--blue-soft);border-color:var(--leaf);color:var(--ink);">
-          <strong style="color:var(--leaf);">⌛ Đang chờ thu ngân xác nhận (${escapeHtml(methodLabels[payment.method] || payment.method)})</strong>
-          <p style="margin:4px 0 0;font-size:.78rem;color:var(--muted);">Mã phiếu: ${escapeHtml(payment.reference || '—')} · Nhân viên đang tới Bàn ${escapeHtml(table)}.</p>
+        <div class="notice-banner info" style="margin-block-end:12px;" role="status">
+          <div>
+            <strong>⌛ Đang chờ thu ngân xác nhận (${escapeHtml(methodLabels[payment.method] || payment.method)})</strong>
+            <p>Mã phiếu: ${escapeHtml(payment.reference || '—')} · Nhân viên đang tới Bàn ${escapeHtml(table)}.</p>
+          </div>
         </div>
       ` : ''}
-      <fieldset class="payment-methods" ${pending ? 'disabled' : ''}>
-        <legend>Chọn phương thức thanh toán</legend>
+      <fieldset class="payment-methods">
+        <legend>${pending ? 'Đổi phương thức thanh toán' : 'Chọn phương thức thanh toán'}</legend>
         <label>
-          <input type="radio" name="method" value="cash" required ${(!payment?.method || payment?.method === 'cash') ? 'checked' : ''}>
+          <input type="radio" name="method" value="cash" required ${currentMethod === 'cash' ? 'checked' : ''}>
           <span><b>₫</b><strong>Tiền mặt</strong><small>Thanh toán trực tiếp với nhân viên tại bàn</small></span>
         </label>
         <label>
-          <input type="radio" name="method" value="card" required ${payment?.method === 'card' ? 'checked' : ''}>
+          <input type="radio" name="method" value="card" required ${currentMethod === 'card' ? 'checked' : ''}>
           <span><b>▣</b><strong>Thẻ tín dụng / POS</strong><small>Quẹt hoặc chạm thẻ tại bàn</small></span>
         </label>
         <label>
-          <input type="radio" name="method" value="bank_transfer" required ${payment?.method === 'bank_transfer' ? 'checked' : ''}>
+          <input type="radio" name="method" value="bank_transfer" required ${currentMethod === 'bank_transfer' ? 'checked' : ''}>
           <span><b>↗</b><strong>Chuyển khoản QR</strong><small>Nhận mã VietQR từ nhân viên</small></span>
         </label>
       </fieldset>
-      <button class="button primary full" type="submit" ${total <= 0 || pending ? 'disabled' : ''}>
-        ${pending ? 'Đã gửi yêu cầu thanh toán' : 'Yêu cầu thanh toán'}
-      </button>
-      ${total > 0 ? `<button type="button" class="button quiet full" data-action="open-receipt">🧾 Xem phiếu tạm tính</button>` : ''}
+      ${pending
+        ? `<div class="payment-pending-actions">
+             <button type="button" class="button quiet full" data-action="change-payment-method">Cập nhật phương thức</button>
+             <button type="button" class="button danger full" data-action="cancel-payment-request">Hủy yêu cầu để gọi thêm món</button>
+           </div>`
+        : `<button class="button primary full" type="submit">Yêu cầu thanh toán (${money(total)})</button>`
+      }
+      <button type="button" class="button quiet full" data-action="open-receipt">🧾 Xem phiếu tạm tính</button>
       <p class="fine-print">Yêu cầu được đồng bộ tức thì tới quầy Thu ngân &amp; Quản lý theo thời gian thực.</p>
     </form>
   `;
 }
 
-function feedbackFormMarkup() {
+function feedbackFormMarkup(table) {
+  const savedText = typeof draftStore !== 'undefined' ? draftStore.get(`fb-draft:${table}`, '') : '';
+  const savedRating = Number(typeof draftStore !== 'undefined' ? draftStore.get(`fb-rating:${table}`, '5') : 5) || 5;
   return `
-    <form id="feedback-form" class="surface feedback-form">
+    <form id="feedback-form" class="surface feedback-form" data-table="${escapeHtml(table)}">
       <p class="kicker">Đánh giá phiên bàn</p>
       <h2 tabindex="-1">Trải nghiệm của bạn thế nào?</h2>
-      <fieldset class="rating">
+      <fieldset class="rating" aria-label="Chọn số sao đánh giá">
         <legend>Chọn số sao</legend>
-        ${[5, 4, 3, 2, 1].map(n => `
-          <label>
-            <input type="radio" name="rating" value="${n}" ${n === 5 ? 'checked' : ''} required>
-            <span>★</span>
+        ${[1, 2, 3, 4, 5].map(n => `
+          <label class="${n <= savedRating ? 'is-filled' : ''}" data-star-val="${n}">
+            <input type="radio" name="rating" value="${n}" ${n === savedRating ? 'checked' : ''} required>
+            <span aria-hidden="true">★</span>
             <span class="sr-only">${n} sao</span>
           </label>
         `).join('')}
+        <span class="rating-caption" id="rating-caption">${escapeHtml(RATING_CAPTIONS[savedRating] || '5/5 — Rất hài lòng')}</span>
       </fieldset>
       <label>Chia sẻ thêm
-        <textarea name="text" rows="3" minlength="8" required placeholder="Hương vị món ăn, tốc độ phục vụ, không gian... (tối thiểu 8 ký tự)"></textarea>
+        <textarea id="feedback-text" name="text" rows="3" minlength="4" maxlength="500" required placeholder="Hương vị món ăn, tốc độ phục vụ, không gian... (tối thiểu 4 ký tự)">${escapeHtml(savedText)}</textarea>
       </label>
+      <div id="feedback-inline-error" class="modal-inline-error" hidden role="alert"></div>
       <button class="button primary full" type="submit">Gửi phản hồi tới Quản lý</button>
     </form>
   `;
@@ -91,7 +159,18 @@ function feedbackFormMarkup() {
 
 function feedbackAreaMarkup(table, orders) {
   const feedbackList = getStore('feedback', appData.feedback || []);
-  const tableFeedbacks = feedbackList.filter(f => String(f.table).toUpperCase() === String(table).toUpperCase());
+  const sessions = typeof getLocalSessions === 'function' ? getLocalSessions() : {};
+  const activeSessionId = sessions[table]?.id || null;
+
+  const tableFeedbacks = feedbackList.filter(f => {
+    const sameTable = String(f.table).toUpperCase() === String(table).toUpperCase();
+    if (!sameTable) return false;
+    if (activeSessionId && f.diningSessionId) {
+      return f.diningSessionId === activeSessionId;
+    }
+    return !activeSessionId || !f.diningSessionId;
+  });
+
   const canLeaveFeedback = paymentLocksOrdering(undefined, table) || orders.some(o => o.status !== 'cancelled');
 
   let existingMarkup = '';
@@ -142,21 +221,33 @@ function renderFeedbackArea() {
   area.innerHTML = feedbackAreaMarkup(table, orders);
 }
 
+function syncStarRatingVisual(form, rating) {
+  if (!form) return;
+  const val = Math.max(1, Math.min(5, Number(rating) || 5));
+  form.querySelectorAll('label[data-star-val]').forEach(lbl => {
+    const n = Number(lbl.dataset.starVal || 0);
+    lbl.classList.toggle('is-filled', n <= val);
+  });
+  const caption = form.querySelector('#rating-caption');
+  if (caption) caption.textContent = RATING_CAPTIONS[val] || `${val}/5`;
+}
+
 function showFeedbackDialog() {
+  const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
   document.querySelector('#feedback-dialog')?.remove();
   const popup = document.createElement('dialog');
   popup.id = 'feedback-dialog';
   popup.className = 'feedback-dialog';
+  popup.dataset.ephemeral = 'true';
   popup.setAttribute('aria-labelledby', 'feedback-dialog-title');
   popup.innerHTML = `
     <header class="dialog-head">
       <h2 id="feedback-dialog-title">Đánh giá phiên bàn</h2>
       <button class="icon-button" type="button" data-close="feedback-dialog" aria-label="Đóng form đánh giá">×</button>
     </header>
-    ${feedbackFormMarkup()}
+    ${feedbackFormMarkup(table)}
   `;
   document.body.append(popup);
-  popup.addEventListener?.('close', () => popup.remove?.(), { once: true });
   openDialogSafe(popup);
   popup.querySelector?.('.feedback-form h2')?.focus?.();
 }
@@ -166,6 +257,7 @@ function showPaymentRequestPopup() {
   const popup = document.createElement('dialog');
   popup.id = 'payment-request-dialog';
   popup.className = 'payment-request-dialog';
+  popup.dataset.ephemeral = 'true';
   popup.innerHTML = `
     <div class="payment-popup-content">
       <span class="payment-wait-icon" aria-hidden="true">⌛</span>
@@ -183,12 +275,16 @@ function showPaymentRequestPopup() {
 }
 
 function statusPageV2() {
+  const browseOnly = typeof isBrowseOnlyMode === 'function' ? isBrowseOnlyMode() : false;
+  const isStaff = typeof hasStaffSession === 'function' ? hasStaffSession() : false;
   const table = typeof getActiveTable === 'function' ? getActiveTable() : (sessionStorage.getItem('menumind:table') || 'A01');
   const tables = getStore('tables', appData.tables || []);
   const menuItems = getStore('menuItems', appData.menuItems || []);
-  const sessionOrders = typeof getSessionOrders === 'function'
-    ? getSessionOrders(table)
-    : getStore('orders', appData.orders || []).filter(o => o.table === table);
+  const sessionOrders = browseOnly
+    ? []
+    : (typeof getSessionOrders === 'function'
+        ? getSessionOrders(table)
+        : getStore('orders', appData.orders || []).filter(o => o.table === table));
 
   const orders = [...sessionOrders].sort((a, b) => {
     const da = parseOrderDate(a.createdAt)?.date?.getTime() || 0;
@@ -199,32 +295,66 @@ function statusPageV2() {
   const wrapper = document.querySelector('#status-content-wrapper');
   if (!wrapper) return;
 
-  const tableOptions = tables
-    .map(t => `<option value="${escapeHtml(t.id)}" ${t.id === table ? 'selected' : ''}>Bàn ${escapeHtml(t.id)} (${escapeHtml(statusLabel(t.status))})</option>`)
-    .join('');
-  const tableSwitcherHtml = `
-    <label class="compact-field" style="font-size:.78rem;">
-      Xem bàn
-      <select id="status-table-switcher" aria-label="Chuyển bàn theo dõi" style="min-width:150px;padding:7px 10px;">
-        ${tableOptions}
-      </select>
-    </label>
-  `;
+  // Chỉ hiển thị bộ chuyển bàn nhanh cho nhân viên đã đăng nhập (bảo vệ riêng tư hóa đơn của thực khách)
+  const tableSwitcherHtml = isStaff
+    ? `<label class="compact-field" style="font-size:.78rem;">
+         Xem bàn
+         <select id="status-table-switcher" aria-label="Chuyển bàn theo dõi" style="min-width:150px;padding:7px 10px;">
+           ${tables.map(t => `<option value="${escapeHtml(t.id)}" ${t.id === table ? 'selected' : ''}>Bàn ${escapeHtml(t.id)} (${escapeHtml(statusLabel(t.status))})</option>`).join('')}
+         </select>
+       </label>`
+    : '';
+
+  if (browseOnly) {
+    wrapper.innerHTML = `
+      ${pageHead(
+        'Theo dõi tại bàn',
+        'Chọn bàn để xem tiến độ đơn',
+        'Vui lòng chọn số bàn bạn đang ngồi hoặc quét mã QR trên bàn để xem các món đang chế biến.',
+        `<button type="button" class="button primary" data-action="open-table-picker">Chọn bàn ngồi</button><a class="button quiet" href="diner-menu.html">Xem thực đơn</a>`
+      )}
+      ${emptyState(
+        'Bạn chưa chọn số bàn',
+        'Hãy chọn bàn đang ngồi để theo dõi tiến độ chế biến từ bếp và yêu cầu thanh toán.',
+        '<button type="button" class="button primary" data-action="open-table-picker">Chọn bàn của tôi</button>'
+      )}
+    `;
+    return;
+  }
 
   if (!orders.length) {
+    const cartSummary = typeof reconcileTableCart === 'function' ? reconcileTableCart(table) : null;
+    const unsentQty = cartSummary ? cartSummary.validItems.reduce((s, x) => s + x.qty, 0) : 0;
+
+    const unsentBanner = unsentQty > 0
+      ? `<div class="notice-banner warning" role="status">
+           <div>
+             <strong>Bạn có ${unsentQty} món trong giỏ chưa gửi vào bếp</strong>
+             <p>Các món mới được lưu trong giỏ Bàn ${escapeHtml(table)}. Hãy mở giỏ và nhấn Gửi đơn để bếp bắt đầu chế biến.</p>
+           </div>
+           <a class="button small primary" href="diner-table-order.html">Mở giỏ &amp; Gửi đơn</a>
+         </div>`
+      : '';
+
     wrapper.innerHTML = `
       ${pageHead(
         `Bàn ${escapeHtml(table)}`,
-        'Phiên bàn hiện tại chưa có đơn gọi món',
-        'Mọi lần gọi món trong phiên QR hiện hành sẽ được cập nhật tiến độ thời gian thực tại đây.',
+        'Phiên bàn hiện tại chưa có đơn gửi vào bếp',
+        'Ngay khi bạn gửi đơn, tiến độ chế biến và thời gian dự kiến sẽ tự động cập nhật tại đây.',
         `${tableSwitcherHtml}<button type="button" class="button quiet" data-action="refresh-status">↻ Cập nhật</button><a class="button primary" href="diner-menu.html">+ Mở thực đơn gọi món</a>`
       )}
+      ${unsentBanner}
       ${emptyState(
-        `Chưa có đơn trong phiên Bàn ${escapeHtml(table)}`,
-        'Hãy chọn món từ thực đơn hoặc chuyển sang bàn đang có khách để theo dõi.',
-        '<a class="button primary" href="diner-menu.html">Xem thực đơn</a>'
+        `Bàn ${escapeHtml(table)} chưa có đơn nào đang phục vụ`,
+        unsentQty > 0
+          ? 'Bạn đã chọn món trong giỏ — chỉ cần mở giỏ món và xác nhận gửi đơn để bếp tiếp nhận.'
+          : 'Hãy chọn món yêu thích từ thực đơn để bắt đầu bữa ăn của bạn.',
+        unsentQty > 0
+          ? '<a class="button primary" href="diner-table-order.html">Mở giỏ &amp; Gửi đơn ngay</a>'
+          : '<a class="button primary" href="diner-menu.html">Xem thực đơn</a>'
       )}
     `;
+    if (typeof updateCartCount === 'function') updateCartCount();
     return;
   }
 
@@ -237,19 +367,20 @@ function statusPageV2() {
     const createdLabel = parsedDate
       ? parsedDate.date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
       : order.createdAt;
-    const liveWait = getOrderWait(order);
+    const waitLabel = typeof formatOrderWaitLabel === 'function' ? formatOrderWaitLabel(order) : `Chờ ${getOrderWait(order)} phút`;
     const orderTotal = calculateOrderTotal(order);
     const canCancel = order.status === 'new' && !paymentLocksOrdering(undefined, table);
+    const headline = humanOrderHeadline(order, menuItems);
 
     return `
       <article class="surface session-order-card">
         <header>
           <div>
-            <p class="kicker">Lần gọi món ${orders.length - index}${order.priority ? ' · ⚡ Ưu tiên' : ''}</p>
-            <h2>${escapeHtml(order.id)}</h2>
-            <small>Gửi lúc ${escapeHtml(createdLabel)} · ${itemCount} món · Chờ ${liveWait} phút</small>
+            <p class="kicker">Lần gọi ${orders.length - index} · Mã ${escapeHtml(order.id)}${order.priority ? ' · ⚡ Ưu tiên' : ''}</p>
+            <h2>${escapeHtml(headline)}</h2>
+            <small>Gửi lúc ${escapeHtml(createdLabel)} · ${itemCount} phần · ${escapeHtml(waitLabel)}</small>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             ${badge(order.status)}
             ${canCancel ? `<button type="button" class="button small danger" data-cancel-order="${escapeHtml(order.id)}">Hủy đơn</button>` : ''}
           </div>
@@ -269,7 +400,7 @@ function statusPageV2() {
             const doneBadge = x.done ? ' <small style="color:var(--leaf);font-weight:700;">(✓ Đã chế biến)</small>' : '';
             return `
               <div class="order-line">
-                <span>${x.qty} × ${escapeHtml(m?.name || x.menuId)}${doneBadge}${x.note ? ` <small>— ${escapeHtml(x.note)}</small>` : ''}</span>
+                <span>${x.qty} × ${escapeHtml(m?.name || x.name || x.menuId)}${doneBadge}${x.note ? ` <small>— ${escapeHtml(x.note)}</small>` : ''}</span>
                 <strong>${money(x.qty * unitPrice)}</strong>
               </div>
             `;
@@ -286,21 +417,21 @@ function statusPageV2() {
 
   const locked = paymentLocksOrdering(undefined, table);
   const addOrderAction = locked
-    ? `<span class="button primary is-disabled" aria-disabled="true">Đã khóa gọi món</span>`
+    ? `<span class="button primary is-disabled" aria-disabled="true">Đang khóa gọi món</span>`
     : `<a class="button primary" href="diner-menu.html">+ Gọi thêm món</a>`;
 
   wrapper.innerHTML = `
     ${pageHead(
       `Bàn ${escapeHtml(table)} · Đồng bộ thời gian thực`,
-      'Theo dõi tất cả lần gọi món',
-      `${orders.length} đơn thuộc phiên Bàn ${escapeHtml(table)}. Trạng thái tự động cập nhật khi Bếp và Thu ngân thao tác.`,
+      'Theo dõi tiến độ các món đã gọi',
+      `${orders.length} lượt gọi món trong phiên hiện tại. Tiến độ tự động cập nhật khi Bếp và Thu ngân thao tác.`,
       `${tableSwitcherHtml}<button type="button" class="button quiet" data-action="refresh-status">↻ Cập nhật</button>${addOrderAction}`
     )}
     <section class="metric-strip">
       <div><span>Tổng lần gọi</span><strong>${orders.length}</strong></div>
-      <div><span>Đơn đang xử lý</span><strong>${openCount}</strong></div>
+      <div><span>Đang chế biến</span><strong>${openCount}</strong></div>
       <div><span>Đã phục vụ</span><strong>${orders.filter(o => o.status === 'served').length}</strong></div>
-      <div><span>Tổng số món</span><strong>${orders.filter(o => o.status !== 'cancelled').reduce((sum, o) => sum + (o.items || []).reduce((n, x) => n + Number(x.qty || 1), 0), 0)}</strong></div>
+      <div><span>Tổng số phần</span><strong>${orders.filter(o => o.status !== 'cancelled').reduce((sum, o) => sum + (o.items || []).reduce((n, x) => n + Number(x.qty || 1), 0), 0)}</strong></div>
     </section>
     <div class="content-grid wide-right">
       <section class="session-order-list">${cards}</section>
@@ -310,19 +441,29 @@ function statusPageV2() {
       </aside>
     </div>
   `;
+
+  if (typeof updateCartCount === 'function') updateCartCount();
 }
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('button, a');
   if (!b) return;
   const action = b.dataset.action;
+  const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
+
+  if (action === 'open-table-picker') {
+    if (typeof showTablePickerDialog === 'function') {
+      showTablePickerDialog({ onSelect: () => statusPageV2() });
+    }
+    return;
+  }
 
   if (b.dataset.cancelOrder) {
     const orderId = b.dataset.cancelOrder;
-    const orders = getStore('orders', appData.orders || []);
-    const order = orders.find(o => o.id === orderId);
-    if (!order) return;
-    if (order.status !== 'new') {
+    const preOrders = getStore('orders', appData.orders || []);
+    const preOrder = preOrders.find(o => o.id === orderId);
+    if (!preOrder) return;
+    if (preOrder.status !== 'new') {
       toast('Đơn đã được bếp chế biến nên không thể tự hủy', 'error');
       return;
     }
@@ -336,11 +477,79 @@ document.addEventListener('click', async e => {
       : true;
     if (!confirmed) return;
 
-    order.status = 'cancelled';
-    order.updatedAt = new Date().toISOString();
-    setStore('orders', orders);
+    // Đọc lại danh sách mới nhất sau khi đóng hộp thoại xác nhận để tránh ghi đè trạng thái từ bếp
+    const freshOrders = getStore('orders', appData.orders || []);
+    const freshOrder = freshOrders.find(o => o.id === orderId);
+    if (!freshOrder) return;
+    if (freshOrder.status !== 'new') {
+      toast('Bếp vừa tiếp nhận chế biến đơn này nên không thể tự hủy', 'error');
+      statusPageV2();
+      return;
+    }
+    if (paymentLocksOrdering(undefined, freshOrder.table)) {
+      toast('Bàn đang trong quá trình thanh toán, vui lòng báo nhân viên hỗ trợ', 'error');
+      statusPageV2();
+      return;
+    }
+
+    freshOrder.status = 'cancelled';
+    freshOrder.updatedAt = new Date().toISOString();
+
+    // Hoàn trả số lượt gọi trong menuItems
+    const menuItems = getStore('menuItems', appData.menuItems || []);
+    (freshOrder.items || []).forEach(it => {
+      const m = menuItems.find(x => x.id === it.menuId);
+      if (m) m.orders = Math.max(0, (Number(m.orders) || 0) - (Number(it.qty) || 1));
+    });
+    setStore('menuItems', menuItems);
+
+    if (typeof updateOrderRemote === 'function') {
+      await remoteWrite(() => updateOrderRemote(freshOrder), { silent: true });
+    }
+
+    setStore('orders', freshOrders, false, { tableCode: freshOrder.table });
+    if (typeof recalculatePendingPayment === 'function') {
+      recalculatePendingPayment(freshOrder.table);
+    }
     statusPageV2();
     toast(`Đã hủy đơn ${orderId}`, 'info');
+    return;
+  }
+
+  if (action === 'change-payment-method') {
+    const form = document.querySelector('#payment-form');
+    const method = form ? new FormData(form).get('method') : selectedPaymentMethod;
+    if (!method) return;
+    if (typeof updatePendingPaymentMethod === 'function') {
+      try {
+        const updated = await updatePendingPaymentMethod(table, String(method));
+        if (updated) {
+          savePaymentMethodChoice(table, String(method));
+          statusPageV2();
+          toast('Đã cập nhật phương thức thanh toán');
+        }
+      } catch (err) {
+        toast(err.message || 'Không thể cập nhật phương thức', 'error');
+      }
+    }
+    return;
+  }
+
+  if (action === 'cancel-payment-request') {
+    const ok = typeof confirmAction === 'function'
+      ? await confirmAction({
+          title: `Hủy yêu cầu thanh toán Bàn ${table}`,
+          message: 'Hủy yêu cầu thanh toán sẽ mở khóa lại thực đơn để bạn gọi thêm món. Bạn muốn tiếp tục?',
+          confirmLabel: 'Hủy yêu cầu & Gọi thêm',
+          tone: 'danger'
+        })
+      : true;
+    if (!ok) return;
+    if (typeof cancelPendingPayment === 'function') {
+      await cancelPendingPayment(table);
+    }
+    statusPageV2();
+    toast(`Đã hủy yêu cầu thanh toán. Bạn có thể gọi thêm món tại Bàn ${table}!`);
     return;
   }
 
@@ -353,13 +562,15 @@ document.addEventListener('click', async e => {
   }
 
   if (action === 'open-receipt') {
-    const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
     if (typeof showReceiptDialog === 'function') showReceiptDialog(table);
     return;
   }
 
   if (action === 'start-new-session') {
-    const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
+    if (typeof hasStaffSession === 'function' && !hasStaffSession()) {
+      toast('Chỉ nhân viên mới có quyền mở lượt khách mới tại bàn', 'error');
+      return;
+    }
     await createQrSession(table);
     setActiveTable(table);
     toast(`Đã mở lượt khách mới cho Bàn ${table}`);
@@ -375,7 +586,28 @@ document.addEventListener('click', async e => {
   }
 });
 
+document.addEventListener('input', e => {
+  const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
+  if (e.target.id === 'feedback-text' && typeof draftStore !== 'undefined') {
+    draftStore.set(`fb-draft:${table}`, e.target.value);
+    const err = document.querySelector('#feedback-inline-error');
+    if (err) err.hidden = true;
+    e.target.removeAttribute('aria-invalid');
+  }
+});
+
 document.addEventListener('change', e => {
+  const table = typeof getActiveTable === 'function' ? getActiveTable() : 'A01';
+  if (e.target.name === 'method' && e.target.closest('#payment-form')) {
+    savePaymentMethodChoice(table, e.target.value);
+    return;
+  }
+  if (e.target.name === 'rating' && e.target.closest('#feedback-form')) {
+    const val = Number(e.target.value || 5);
+    if (typeof draftStore !== 'undefined') draftStore.set(`fb-rating:${table}`, String(val));
+    syncStarRatingVisual(e.target.closest('#feedback-form'), val);
+    return;
+  }
   if (e.target.id === 'status-table-switcher') {
     const newTable = e.target.value;
     setActiveTable(newTable);
@@ -391,8 +623,26 @@ document.addEventListener('submit', async e => {
 
   if (formId === 'payment-form') {
     e.preventDefault();
+    const method = String(new FormData(f).get('method') || getSavedPaymentMethod(table));
+    savePaymentMethodChoice(table, method);
+
+    const sessionOrders = typeof getSessionOrders === 'function' ? getSessionOrders(table) : [];
+    const stillCooking = sessionOrders.filter(o => ['new', 'cooking'].includes(o.status)).length;
+    const warningMsg = stillCooking > 0
+      ? `Hiện vẫn còn ${stillCooking} đơn đang chế biến trong bếp. Khi gửi yêu cầu thanh toán, thực đơn gọi thêm sẽ tạm khóa (bạn vẫn có thể hủy yêu cầu nếu muốn gọi thêm). Tiếp tục?`
+      : 'Sau khi gửi yêu cầu thanh toán, nhân viên thu ngân sẽ đến bàn hỗ trợ và thực đơn gọi thêm sẽ tạm khóa. Tiếp tục?';
+
+    const confirmed = typeof confirmAction === 'function'
+      ? await confirmAction({
+          title: `Xác nhận yêu cầu thanh toán Bàn ${table}`,
+          message: warningMsg,
+          confirmLabel: 'Gửi yêu cầu thanh toán',
+          cancelLabel: 'Để sau'
+        })
+      : true;
+    if (!confirmed) return;
+
     const button = f.querySelector('button[type="submit"]');
-    const method = new FormData(f).get('method');
     if (button) {
       button.disabled = true;
       button.textContent = 'Đang gửi yêu cầu...';
@@ -417,6 +667,20 @@ document.addEventListener('submit', async e => {
     const fd = new FormData(f);
     const rating = Number(fd.get('rating'));
     const message = String(fd.get('text') || '').trim();
+    const errEl = f.querySelector('#feedback-inline-error');
+    const textEl = f.querySelector('#feedback-text');
+    if (message.length < 4) {
+      if (errEl) {
+        errEl.textContent = 'Vui lòng nhập ít nhất 4 ký tự để chia sẻ trải nghiệm.';
+        errEl.hidden = false;
+      }
+      if (textEl) {
+        textEl.setAttribute('aria-invalid', 'true');
+        textEl.focus();
+      }
+      return;
+    }
+
     const button = f.querySelector('button[type="submit"]');
     if (button) {
       button.disabled = true;
@@ -424,6 +688,10 @@ document.addEventListener('submit', async e => {
     }
     try {
       await submitQrFeedback(rating, message, table);
+      if (typeof draftStore !== 'undefined') {
+        draftStore.clear(`fb-draft:${table}`);
+        draftStore.clear(`fb-rating:${table}`);
+      }
       closeDialogSafe(f.closest('dialog'));
       renderFeedbackArea();
       toast('Cảm ơn bạn đã gửi đánh giá! Quản lý nhà hàng đã nhận được phản hồi.');
@@ -431,6 +699,10 @@ document.addEventListener('submit', async e => {
       if (button) {
         button.disabled = false;
         button.textContent = 'Gửi phản hồi tới Quản lý';
+      }
+      if (errEl) {
+        errEl.textContent = error.message || 'Không thể gửi phản hồi.';
+        errEl.hidden = false;
       }
       toast(`Không thể gửi phản hồi: ${error.message}`, 'error');
     }

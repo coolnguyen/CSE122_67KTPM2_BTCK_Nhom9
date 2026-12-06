@@ -94,11 +94,17 @@
   margin-block-end: 16px;
 }
 
+.chart-scroll {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
 .chart {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(46px, 1fr));
   gap: 12px;
   align-items: end;
+  min-width: 360px;
   height: 280px;
   padding-block-start: 35px;
   border-block-end: 1px solid var(--line);
@@ -127,7 +133,7 @@
   position: absolute;
   inset: -24px 50% auto auto;
   transform: translateX(50%);
-  font-size: 0.68rem;
+  font-size: 0.7rem;
   color: var(--ink);
   font-weight: 700;
   white-space: nowrap;
@@ -137,6 +143,12 @@
   font-size: 0.72rem;
   color: var(--muted);
   font-weight: 600;
+}
+
+.revenue-breakdown-note {
+  margin-top: 12px;
+  font-size: .78rem;
+  color: var(--muted);
 }
 
 .rank-row {
@@ -159,9 +171,14 @@
   height: 26px;
   border-radius: 50%;
   background: var(--citrus-soft, #fef3c7);
-  color: #b45309;
+  color: #8c4d08;
   font-weight: 800;
   font-size: 0.75rem;
+}
+
+[data-theme="dark"] .rank-row > span {
+  color: #fcd34d;
+  background: rgba(243, 170, 66, .22);
 }
 
 .rank-row div {
@@ -196,7 +213,7 @@
     grid-template-columns: 1fr 1fr;
   }
 
-  .metric-strip > div:nth-child(2) {
+  .metric-strip > div:nth-child(2n) {
     border-inline-end: 0;
   }
 
@@ -209,12 +226,12 @@
   }
 
   .chart {
-    height: 220px;
-    gap: 6px;
+    height: 230px;
+    gap: 8px;
   }
 
   .chart span b {
-    font-size: 0.58rem;
+    font-size: 0.66rem;
   }
 }
 
