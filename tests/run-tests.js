@@ -43,11 +43,19 @@ function makeMockElement(tagName = 'div') {
     className: '',
     hidden: false,
     open: false,
+    disabled: false,
+    value: '',
+    checked: false,
+    isConnected: true,
     textContent: '',
     _innerHTML: '',
     dataset: {},
     style: {},
     parentNode: null,
+    focus() {},
+    select() {},
+    click() {},
+    closest() { return null; },
     get innerHTML() { return this._innerHTML; },
     set innerHTML(val) {
       this._innerHTML = String(val);
@@ -64,7 +72,7 @@ function makeMockElement(tagName = 'div') {
     hasAttribute(k) { return attrs.has(k); },
     classList: {
       add(...names) { names.forEach(n => n && classes.add(n)); },
-      remove(...names) { names.forEach(n => classes.delete(n)); },
+      remove(...names) { names.forEach(n => n && classes.delete(n)); },
       toggle(n, force) {
         if (force === undefined) {
           if (classes.has(n)) { classes.delete(n); return false; }
@@ -121,7 +129,7 @@ function makeMockElement(tagName = 'div') {
   return el;
 }
 
-function createRuntimeSandbox(page = 'menu') {
+function createRuntimeSandbox(page = 'menu', extraScripts = []) {
   const localStorage = makeStorage();
   const sessionStorage = makeStorage();
   const seed = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'assets/data/app-data.json'), 'utf8'));
@@ -171,6 +179,8 @@ function createRuntimeSandbox(page = 'menu') {
     RegExp,
     Set,
     Map,
+    WeakSet,
+    WeakMap,
     Promise,
     addEventListener() {},
     removeEventListener() {},
@@ -202,7 +212,8 @@ function createRuntimeSandbox(page = 'menu') {
   sandbox.window = sandbox;
   vm.createContext(sandbox);
 
-  for (const rel of ['js/database.js', 'js/common.js', 'js/api.js', 'js/header.js', 'js/diner-cart.js']) {
+  const coreScripts = ['js/database.js', 'js/common.js', 'js/api.js', 'js/header.js', 'js/diner-cart.js', ...extraScripts];
+  for (const rel of coreScripts) {
     const code = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
     vm.runInContext(code, sandbox, { filename: rel });
   }
@@ -531,6 +542,287 @@ async function runAllTests() {
       'kitchen-board.html',
       'Quản lý (manager) phải được cấp quyền mở Bảng điều phối bếp'
     );
+  });
+
+  await test('14. [Gen 3] Khắc phục lỗi hợp đồng Gen 2: reconcileTableCart().rows/isStaleCart, computeCartBreakdown, withBusyAction 2/3/4 tham số & hasStaffSession', async () => {
+    const sb = createRuntimeSandbox('cart', ['js/diner-table-order.js']);
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    vm.runInContext(`
+      setActiveTable('A01');
+      addToCart('m01', 2, 'ít tiêu');
+      const items = getStore('menuItems', []);
+      const m01 = items.find(x => x.id === 'm01');
+      if (m01) m01.price = Number(m01.price) + 10000;
+      setStore('menuItems', items);
+    `, sb);
+
+    const rec = vm.runInContext(`reconcileTableCart('A01')`, sb);
+    assert.ok(Array.isArray(rec.rows) && rec.rows.length === 1, 'reconcileTableCart phải trả về mảng rows tương thích diner-table-order');
+    assert.strictEqual(rec.rows[0].priceChanged, true, 'row phải đánh dấu priceChanged khi giá đổi');
+    assert.strictEqual(typeof rec.isStaleCart, 'boolean', 'reconcileTableCart phải xuất isStaleCart');
+
+    const bd = vm.runInContext(`computeCartBreakdown('A01')`, sb);
+    assert.strictEqual(bd.rows.length, 1, 'computeCartBreakdown từ diner-table-order.js phải đọc được rows');
+    assert.ok(bd.grandTotal > bd.subtotal, 'Tổng thanh toán phải tính kèm phí phục vụ');
+
+    // Kiểm tra withBusyAction 3-arg và 4-arg (lockKey, btn, asyncFn, label) + khôi phục trạng thái
+    const busyRes = await vm.runInContext(`(async () => {
+      const btn = document.createElement('button');
+      btn.textContent = 'Gửi đơn';
+      let duringBusy = '';
+      await withBusyAction('lock-order', btn, async () => {
+        duringBusy = btn.textContent + '|' + btn.disabled;
+      }, 'Đang gửi...');
+      const after4 = btn.textContent + '|' + btn.disabled;
+
+      let during3 = '';
+      await withBusyAction(btn, async () => {
+        during3 = btn.textContent + '|' + btn.disabled;
+      }, { busyLabel: 'Đang lưu...' });
+      const after3 = btn.textContent + '|' + btn.disabled;
+      return { duringBusy, after4, during3, after3 };
+    })()`, sb);
+    assert.strictEqual(busyRes.duringBusy, 'Đang gửi...|true');
+    assert.strictEqual(busyRes.after4, 'Gửi đơn|false');
+    assert.strictEqual(busyRes.during3, 'Đang lưu...|true');
+    assert.strictEqual(busyRes.after3, 'Gửi đơn|false');
+
+    // hasStaffSession
+    assert.strictEqual(vm.runInContext(`hasStaffSession()`, sb), false);
+    sb.sessionStorage.setItem('menumind:session', JSON.stringify({ staff: { id: 'u1', role: 'manager', email: 'm@menumind.vn' } }));
+    assert.strictEqual(vm.runInContext(`hasStaffSession(['manager', 'admin'])`, sb), true);
+    assert.strictEqual(vm.runInContext(`hasStaffSession(['admin'])`, sb), false);
+  });
+
+  await test('15. [Gen 3] Sao lưu & Khôi phục JSON nguyên tử: round-trip hợp lệ, từ chối dữ liệu hỏng/0 admin & rollback khi đầy bộ nhớ', async () => {
+    const sb = createRuntimeSandbox('admin-settings');
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    const backup = vm.runInContext(`exportRestaurantBackup()`, sb);
+    assert.strictEqual(backup.app, 'MenuMind');
+    assert.ok(Array.isArray(backup.data.menuItems) && backup.data.menuItems.length > 0);
+
+    // Từ chối JSON hỏng & từ chối bản sao lưu không có admin đang hoạt động
+    let invalidThrew = false;
+    try { vm.runInContext(`validateBackupPayload('{invalid json')`, sb); } catch { invalidThrew = true; }
+    assert.strictEqual(invalidThrew, true, 'Phải từ chối chuỗi JSON lỗi cú pháp');
+
+    let noAdminThrew = false;
+    try {
+      const badBackup = JSON.parse(JSON.stringify(backup));
+      badBackup.data.staff = badBackup.data.staff.map(u => ({ ...u, role: 'service' }));
+      vm.runInContext(`validateBackupPayload(${JSON.stringify(badBackup)})`, sb);
+    } catch {
+      noAdminThrew = true;
+    }
+    assert.strictEqual(noAdminThrew, true, 'Phải chặn khôi phục bản sao lưu không có Quản trị viên hoạt động');
+
+    // Round-trip thành công
+    const modified = JSON.parse(JSON.stringify(backup));
+    modified.data.settings = { name: 'Bistro Restored', phone: '0909123456', currency: 'VND', serviceFeeRate: 8, vatRate: 10 };
+    const imported = vm.runInContext(`importRestaurantBackup(${JSON.stringify(modified)})`, sb);
+    assert.strictEqual(imported.ok, true);
+    assert.strictEqual(vm.runInContext(`getStore('settings', {}).name`, sb), 'Bistro Restored');
+
+    // Rollback nguyên tử khi setItem ném QuotaExceededError giữa chừng
+    const origSetItem = sb.localStorage.setItem;
+    let writeCount = 0;
+    sb.localStorage.setItem = (k, v) => {
+      writeCount += 1;
+      if (writeCount >= 3) {
+        const err = new Error('QuotaExceededError');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      origSetItem(k, v);
+    };
+    const nextPayload = JSON.parse(JSON.stringify(backup));
+    nextPayload.data.settings = { name: 'Should Rollback' };
+    let quotaThrew = false;
+    try {
+      vm.runInContext(`importRestaurantBackup(${JSON.stringify(nextPayload)})`, sb);
+    } catch {
+      quotaThrew = true;
+    }
+    sb.localStorage.setItem = origSetItem;
+    assert.strictEqual(quotaThrew, true, 'importRestaurantBackup phải ném lỗi khi ghi thất bại');
+    assert.strictEqual(vm.runInContext(`getStore('settings', {}).name`, sb), 'Bistro Restored', 'Dữ liệu cũ phải được rollback nguyên vẹn khi lỗi quota');
+  });
+
+  await test('16. [Gen 3] Thu tiền thủ công tại quầy, tính phí phục vụ + VAT + giảm giá & chống CSV Formula Injection', async () => {
+    const sb = createRuntimeSandbox('manager-payments');
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    // Chặn khách/chưa đăng nhập gọi createManualTablePayment
+    let unauthThrew = false;
+    try {
+      await vm.runInContext(`createManualTablePayment('B04', 'cash')`, sb);
+    } catch {
+      unauthThrew = true;
+    }
+    assert.strictEqual(unauthThrew, true, 'Không được phép khởi tạo thu tiền tại quầy khi chưa có phiên nhân sự');
+
+    // Đăng nhập thu ngân/quản lý & cấu hình 5% phí phục vụ + 8% VAT
+    sb.sessionStorage.setItem('menumind:session', JSON.stringify({
+      staff: { id: 'u-mgr', name: 'Trần Quản Lý', email: 'manager@menumind.vn', role: 'manager', status: 'active' }
+    }));
+    const totals = vm.runInContext(`calculateSessionTotals(200000, { serviceFeeRate: 5, vatRate: 8 }, 20000)`, sb);
+    // discounted=180,000 -> serviceFee=9,000 -> vat=(189,000*8%)=15,120 -> grandTotal=204,120
+    assert.strictEqual(totals.discountedSubtotal, 180000);
+    assert.strictEqual(totals.serviceFee, 9000);
+    assert.strictEqual(totals.vatAmount, 15120);
+    assert.strictEqual(totals.grandTotal, 204120);
+
+    // Thu tiền trực tiếp cho bàn B04 (đang có đơn MM-2410, chưa có phiếu pending)
+    const paidManual = await vm.runInContext(`createManualTablePayment('B04', 'cash', { discount: 10000, confirmNow: true })`, sb);
+    assert.strictEqual(paidManual.status, 'paid');
+    assert.strictEqual(paidManual.discount, 10000);
+    assert.strictEqual(paidManual.confirmed_by, 'Trần Quản Lý');
+
+    // Chống CSV Formula Injection (RFC 4180)
+    assert.strictEqual(vm.runInContext(`formatCsvCell('=SUM(A1:A5)')`, sb), "'=SUM(A1:A5)");
+    assert.strictEqual(vm.runInContext(`formatCsvCell('+cmd|calc')`, sb), "'+cmd|calc");
+    assert.strictEqual(vm.runInContext(`formatCsvCell('Món "Đặc biệt", nóng')`, sb), '"Món ""Đặc biệt"", nóng"');
+  });
+
+  await test('17. [Gen 3] Bảng lệnh nhanh (Command Palette) phân quyền theo vai trò, Chuông gọi phục vụ & WebAudio headless', async () => {
+    const sb = createRuntimeSandbox('menu');
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    // Thực khách (không có session nhân sự) không thấy trang Admin/Bếp trong Command Palette
+    const guestItems = vm.runInContext(`getCommandPaletteItems('cai dat')`, sb);
+    assert.strictEqual(guestItems.some(i => i.id === 'nav-settings'), false, 'Thực khách không được thấy mục Cài đặt Admin trong Command Palette');
+
+    // Admin thấy đầy đủ mục Cài đặt & tìm kiếm không dấu
+    sb.sessionStorage.setItem('menumind:session', JSON.stringify({
+      staff: { id: 'u-adm', name: 'Admin', email: 'admin@menumind.vn', role: 'admin', status: 'active' }
+    }));
+    const adminItems = vm.runInContext(`getCommandPaletteItems('cai dat')`, sb);
+    assert.strictEqual(adminItems.some(i => i.id === 'nav-settings'), true, 'Admin phải tìm thấy Cài đặt hệ thống không dấu');
+
+    // Service Bell: tạo, chống spam trùng trong 60s, đánh dấu hoàn tất
+    const call1 = vm.runInContext(`sendServiceCall('A01', 'Thêm nước lọc', '2 ly đá')`, sb);
+    const call2 = vm.runInContext(`sendServiceCall('A01', 'Thêm nước lọc', '2 ly đá')`, sb);
+    assert.strictEqual(call1.id, call2.id, 'Service Bell phải gộp chống spam trùng cùng yêu cầu trong 60 giây');
+    assert.strictEqual(vm.runInContext(`resolveServiceCall(${JSON.stringify(call1.id)})`, sb), true);
+    assert.strictEqual(vm.runInContext(`getServiceCalls().filter(c => c.status === 'open').length`, sb), 0);
+
+    // WebAudio chime headless an toàn không ném lỗi
+    assert.strictEqual(vm.runInContext(`toggleSoundMuted(true)`, sb), true);
+    assert.strictEqual(vm.runInContext(`playNotificationChime('order')`, sb), false);
+    assert.strictEqual(vm.runInContext(`toggleSoundMuted(false)`, sb), false);
+    assert.strictEqual(vm.runInContext(`playNotificationChime('alert')`, sb), false);
+  });
+
+  await test('18. [Gen 3] Bộ thực khách: lọc/sắp xếp đa tiêu chí, gọi lại lượt cũ tôn trọng hết món/trần 10 & cô lập phản hồi theo phiên', async () => {
+    const sb = createRuntimeSandbox('menu', ['js/diner-menu.js', 'js/diner-order-status.js']);
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    const vegFast = vm.runInContext(`filterAndSortMenuItems(getStore('menuItems', []), { vegOnly: true, noSpicy: true, sort: 'price-low' })`, sb);
+    assert.ok(vegFast.length > 0 && vegFast.every(m => m.vegetarian && Number(m.spicy || 0) === 0), 'Bộ lọc Chay + Không cay phải chính xác 100%');
+    for (let i = 1; i < vegFast.length; i++) {
+      assert.ok(vegFast[i].price >= vegFast[i - 1].price, 'Sắp xếp giá tăng dần phải chuẩn');
+    }
+
+    const byRating = vm.runInContext(`filterAndSortMenuItems(getStore('menuItems', []), { sort: 'rating' })`, sb);
+    for (let i = 1; i < byRating.length; i++) {
+      assert.ok((Number(byRating[i - 1].rating) || 0) >= (Number(byRating[i].rating) || 0), 'Sắp xếp theo đánh giá giảm dần phải chuẩn');
+    }
+
+    // Reorder: món tạm ẩn phải bị bỏ qua, món còn bán được thêm lại đúng giới hạn 10 phần
+    vm.runInContext(`
+      setActiveTable('A04');
+      const items = getStore('menuItems', []);
+      const m03 = items.find(x => x.id === 'm03');
+      if (m03) m03.available = false;
+      setStore('menuItems', items);
+      api.createOrder({
+        id: 'MM-REORD1',
+        table: 'A04',
+        items: [
+          { menuId: 'm01', qty: 2, unitPrice: 185000, note: 'ít muối' },
+          { menuId: 'm03', qty: 1, unitPrice: 165000, note: '' },
+          { menuId: 'm02', qty: 12, unitPrice: 145000, note: '' }
+        ]
+      });
+    `, sb);
+    const reordered = vm.runInContext(`reorderOrderToCart('MM-REORD1', 'A04')`, sb);
+    assert.strictEqual(reordered.skipped.length, 1, 'Phải bỏ qua món m03 đã tạm ẩn');
+    assert.strictEqual(reordered.added, 12, 'Phải thêm đúng 2 phần m01 + 10 phần m02 (tôn trọng trần 10)');
+    assert.strictEqual(vm.runInContext(`getCartItemCount('m01', 'A04')`, sb), 2);
+    assert.strictEqual(vm.runInContext(`getCartItemCount('m02', 'A04')`, sb), 10, 'Gọi lại đơn không được vượt trần 10 phần');
+
+    // Cô lập phản hồi theo dining_session_id
+    await vm.runInContext(`createQrSession('A04')`, sb);
+    const fb1 = await vm.runInContext(`submitQrFeedback(5, 'Món ăn rất tuyệt vời luôn!', 'A04')`, sb);
+    assert.ok(fb1.dining_session_id, 'Phản hồi gửi lên phải gắn đúng dining_session_id của phiên');
+    const oldSessionId = fb1.dining_session_id;
+    await vm.runInContext(`createQrSession('A04')`, sb);
+    const newSessionId = vm.runInContext(`getLocalSessions()['A04']?.id`, sb);
+    assert.notStrictEqual(oldSessionId, newSessionId, 'Phiên mới phải có dining_session_id khác phiên cũ để không rò rỉ phản hồi');
+  });
+
+  await test('19. [Gen 3] Bộ bếp KDS: tổng hợp All-Day, tích món trực tiếp tự chuyển trạng thái & 86/hủy món tính lại hóa đơn', async () => {
+    const sb = createRuntimeSandbox('kitchen-board', ['js/kitchen-board.js', 'js/kitchen-order-detail.js']);
+    await vm.runInContext(`bootPage(() => {})`, sb);
+
+    // Tạo đơn 2 món ở trạng thái new cho A03
+    vm.runInContext(`
+      api.createOrder({
+        id: 'MM-KDS1',
+        table: 'A03',
+        status: 'new',
+        items: [
+          { menuId: 'm01', name: 'Cá hồi áp chảo', qty: 2, unitPrice: 185000, done: false },
+          { menuId: 'm08', name: 'Trà đào cam sả', qty: 1, unitPrice: 49000, done: false }
+        ]
+      });
+    `, sb);
+
+    const allDay = vm.runInContext(`buildKitchenAllDaySummary(getStore('orders', []).filter(o => o.id === 'MM-KDS1'), getStore('menuItems', []))`, sb);
+    const salmonRow = allDay.find(r => r.menuId === 'm01');
+    assert.ok(salmonRow && salmonRow.qty === 2, 'All-Day Summary phải gom đúng 2 phần Cá hồi đang chờ');
+
+    // Tích món đầu tiên: new -> tự động lên cooking
+    const afterTick1 = vm.runInContext(`toggleBoardItemTick('MM-KDS1', 0)`, sb);
+    assert.strictEqual(afterTick1.order.status, 'cooking', 'Tích món đầu tiên trên đơn mới phải tự nâng trạng thái lên cooking');
+
+    // Tích món cuối cùng: cooking -> tự động lên ready
+    const afterTick2 = vm.runInContext(`toggleBoardItemTick('MM-KDS1', 1)`, sb);
+    assert.strictEqual(afterTick2.order.status, 'ready', 'Tích xong toàn bộ món phải tự nâng đơn lên ready');
+
+    // Tạo phiếu chờ thanh toán cho A03 rồi bếp báo hết/hủy (86) món 0
+    await vm.runInContext(`requestPayment('cash', 'A03')`, sb);
+    const payBefore = vm.runInContext(`getTablePayment('A03').amount`, sb);
+    const voidRes = vm.runInContext(`voidOrRestoreOrderItem('MM-KDS1', 0)`, sb);
+    assert.strictEqual(voidRes.voided, true);
+    assert.strictEqual(voidRes.line.voided, true);
+    const payAfter = vm.runInContext(`getTablePayment('A03').amount`, sb);
+    assert.ok(payAfter < payBefore && payAfter === Math.round(49000 * 1.05), `Hủy món 86 phải tự tính lại hóa đơn chờ (trước: ${payBefore}, sau: ${payAfter})`);
+  });
+
+  await test('20. [Gen 3] Kiểm toán chống hồi quy tĩnh: index.html nạp diner-cart.js, 0 lỗi remoteWrite(() =>, 0 UTF-8 hỏng ở CSS/HTML/JS', () => {
+    const indexHtml = fs.readFileSync(path.join(REPO_ROOT, 'index.html'), 'utf8');
+    assert.ok(indexHtml.includes('js/diner-cart.js'), 'index.html phải nạp js/diner-cart.js để Mini-Cart Drawer hoạt động');
+
+    const jsFiles = fs.readdirSync(path.join(REPO_ROOT, 'js')).filter(f => f.endsWith('.js'));
+    for (const f of jsFiles) {
+      const src = fs.readFileSync(path.join(REPO_ROOT, 'js', f), 'utf8');
+      assert.ok(!/remoteWrite\s*\(\s*\(\s*\)\s*=>/.test(src), `Phát hiện lỗi gọi sai chữ ký remoteWrite(() => ...) trong js/${f}`);
+    }
+
+    const cssFiles = fs.readdirSync(path.join(REPO_ROOT, 'css')).filter(f => f.endsWith('.css'));
+    for (const f of cssFiles) {
+      const css = fs.readFileSync(path.join(REPO_ROOT, 'css', f), 'utf8');
+      assert.ok(!css.includes('\uFFFD'), `Phát hiện ký tự lỗi UTF-8 trong css/${f}`);
+    }
+
+    // Bảo toàn role-pill của khách trỏ về trang chọn bàn, không đẩy về login.html
+    for (const dinerPage of ['diner-menu.html', 'diner-dish-detail.html']) {
+      const html = fs.readFileSync(path.join(REPO_ROOT, 'pages', dinerPage), 'utf8');
+      assert.ok(!/<a class="role-pill" href="login\.html"/.test(html), `${dinerPage} không được đặt role-pill tĩnh trỏ về login.html`);
+    }
   });
 
   if (!process.exitCode) {

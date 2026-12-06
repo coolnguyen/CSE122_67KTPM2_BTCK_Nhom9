@@ -91,6 +91,7 @@ function reconcileTableCart(tableCode = undefined) {
   const validItems = [];
   const unavailableItems = [];
   const priceChangedItems = [];
+  const rows = [];
 
   cart.forEach((entry, index) => {
     const menuId = String(entry?.menuId ?? entry?.id ?? '');
@@ -101,16 +102,22 @@ function reconcileTableCart(tableCode = undefined) {
     const hasAddedPrice = Number.isFinite(addedPrice) && addedPrice > 0;
 
     if (!item || !item.available) {
-      unavailableItems.push({
+      const unavailRow = {
         ...entry,
         menuId,
         qty,
         note,
         index,
         item,
+        unavailable: true,
+        priceChanged: false,
+        addedPrice: hasAddedPrice ? addedPrice : 0,
+        currentPrice: 0,
         reason: item ? 'Món hiện đã tạm hết hàng' : 'Món không còn trong thực đơn',
         displayName: item?.name || entry?.nameSnapshot || menuId
-      });
+      };
+      unavailableItems.push(unavailRow);
+      rows.push(unavailRow);
       return;
     }
 
@@ -122,19 +129,26 @@ function reconcileTableCart(tableCode = undefined) {
       note,
       index,
       item,
+      unavailable: false,
+      displayName: item.name,
       addedPrice: hasAddedPrice ? addedPrice : Number(item.price),
       currentPrice: Number(item.price),
       priceChanged
     };
     validItems.push(enriched);
+    rows.push(enriched);
     if (priceChanged) {
       priceChangedItems.push(enriched);
     }
   });
 
   const subtotal = validItems.reduce((sum, x) => sum + Number(x.item.price || 0) * x.qty, 0);
-  const serviceFee = Math.round(subtotal * 0.05);
-  const grandTotal = subtotal + serviceFee;
+  const billing = typeof calculateSessionTotals === 'function'
+    ? calculateSessionTotals(subtotal)
+    : { serviceFeeRate: 5, serviceFee: Math.round(subtotal * 0.05), vatRate: 0, vatAmount: 0, grandTotal: subtotal + Math.round(subtotal * 0.05) };
+  const serviceFee = billing.serviceFee;
+  const vatAmount = billing.vatAmount;
+  const grandTotal = billing.grandTotal;
   const totalQty = validItems.reduce((sum, x) => sum + x.qty, 0);
   const maxPrepTime = validItems.length ? Math.max(...validItems.map(x => Number(x.item.time) || 12)) : 12;
 
@@ -146,15 +160,20 @@ function reconcileTableCart(tableCode = undefined) {
   return {
     table: code,
     cart,
+    rows,
     validItems,
     unavailableItems,
     priceChangedItems,
     subtotal,
+    serviceFeeRate: billing.serviceFeeRate,
     serviceFee,
+    vatRate: billing.vatRate,
+    vatAmount,
     grandTotal,
     totalQty,
     maxPrepTime,
     isStale,
+    isStaleCart: isStale,
     updatedAt: meta?.updatedAt || null,
     hasIssues: unavailableItems.length > 0 || priceChangedItems.length > 0 || isStale
   };
@@ -196,8 +215,8 @@ function getCartItemCount(menuId, tableCode = undefined) {
 }
 
 function updateCartCount() {
-  const reconciled = reconcileTableCart();
-  const count = reconciled.totalQty;
+  const browseOnly = typeof isBrowseOnlyMode === 'function' && isBrowseOnlyMode();
+  const count = browseOnly ? 0 : reconcileTableCart().totalQty;
 
   document.querySelectorAll('#cart-count, [data-header-cart-count]').forEach(element => {
     element.textContent = count;
@@ -331,6 +350,154 @@ function stepCartDish(id, delta, tableCode = undefined) {
   return changed;
 }
 
+function openMiniCartDrawer(tableCode = undefined) {
+  if (!document?.body || typeof document.createElement !== 'function') return;
+  const browseOnly = typeof isBrowseOnlyMode === 'function' && isBrowseOnlyMode();
+  if (browseOnly) {
+    if (typeof showTablePickerDialog === 'function') {
+      showTablePickerDialog({ onSelect: () => openMiniCartDrawer() });
+    }
+    return;
+  }
+
+  const code = resolveCartTableCode(tableCode);
+  const root = document.body?.dataset?.root || '.';
+  const cartHref = root === '.' ? 'pages/diner-table-order.html' : 'diner-table-order.html';
+  const menuHref = root === '.' ? 'pages/diner-menu.html' : 'diner-menu.html';
+
+  document.querySelector('#mini-cart-drawer')?.remove();
+  const dialogEl = document.createElement('dialog');
+  dialogEl.id = 'mini-cart-drawer';
+  dialogEl.className = 'mini-cart-drawer';
+  dialogEl.dataset.ephemeral = 'true';
+  dialogEl.setAttribute('aria-labelledby', 'mini-cart-title');
+
+  const renderDrawer = () => {
+    const rec = reconcileTableCart(code);
+    const locked = typeof paymentLocksOrdering === 'function' && paymentLocksOrdering(undefined, code);
+    const bodyHtml = rec.rows.length
+      ? `
+        ${rec.unavailableItems.length ? `<p class="mini-cart-alert" role="alert">⚠ Có ${rec.unavailableItems.length} món tạm hết trong giỏ.</p>` : ''}
+        <div class="mini-cart-items">
+          ${rec.rows.map(r => `
+            <div class="mini-cart-row ${r.unavailable ? 'is-unavailable' : ''}">
+              <div class="mini-cart-row-info">
+                <strong>${escapeHtml(r.displayName)}</strong>
+                <small>${r.unavailable ? escapeHtml(r.reason) : `${money(r.currentPrice)}${r.note ? ` · ${escapeHtml(r.note)}` : ''}`}</small>
+              </div>
+              <div class="mini-cart-row-ctrl">
+                ${!r.unavailable ? `
+                  <button type="button" class="qty-step-btn" data-mini-step="${r.index}" data-delta="-1" ${locked ? 'disabled' : ''} aria-label="Giảm 1 ${escapeHtml(r.displayName)}">−</button>
+                  <span>${r.qty}</span>
+                  <button type="button" class="qty-step-btn" data-mini-step="${r.index}" data-delta="1" ${locked || r.qty >= 10 ? 'disabled' : ''} aria-label="Tăng 1 ${escapeHtml(r.displayName)}">+</button>
+                ` : `<button type="button" class="link-button danger-text" data-mini-remove="${r.index}">Xóa</button>`}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+        <dl class="mini-cart-summary">
+          <div><dt>Tạm tính (${rec.totalQty} phần)</dt><dd>${money(rec.subtotal)}</dd></div>
+          <div><dt>Phí phục vụ (${rec.serviceFeeRate}%)</dt><dd>${money(rec.serviceFee)}</dd></div>
+          ${rec.vatAmount > 0 ? `<div><dt>Thuế VAT (${rec.vatRate}%)</dt><dd>${money(rec.vatAmount)}</dd></div>` : ''}
+          <div class="grand"><dt>Dự kiến thanh toán</dt><dd>${money(rec.grandTotal)}</dd></div>
+        </dl>
+        <div class="dialog-actions">
+          <button type="button" class="button quiet" data-close="mini-cart-drawer">Chọn thêm</button>
+          <a class="button primary" href="${cartHref}">Xác nhận &amp; Gửi đơn →</a>
+        </div>
+      `
+      : `
+        <div class="empty-state" style="padding:24px 12px;">
+          <span aria-hidden="true">🛒</span>
+          <h3 style="margin:6px 0;">Giỏ Bàn ${escapeHtml(code)} đang trống</h3>
+          <p style="margin:0 0 12px;">Hãy thêm món ăn yêu thích từ thực đơn để gửi trực tiếp vào bếp.</p>
+          <a class="button primary" href="${menuHref}" data-close="mini-cart-drawer">Xem thực đơn</a>
+        </div>
+      `;
+
+    dialogEl.innerHTML = `
+      <div class="dialog-head">
+        <div>
+          <p class="kicker" style="margin:0;">Xem nhanh giỏ món</p>
+          <h2 id="mini-cart-title">Bàn ${escapeHtml(code)} · ${rec.totalQty} phần</h2>
+        </div>
+        <button type="button" class="icon-button" data-close="mini-cart-drawer" aria-label="Đóng xem nhanh giỏ">×</button>
+      </div>
+      <div class="dialog-body">${bodyHtml}</div>
+    `;
+  };
+
+  dialogEl.addEventListener?.('click', ev => {
+    const btn = ev.target?.closest?.('button');
+    if (!btn) return;
+    if (btn.dataset.miniStep !== undefined) {
+      const idx = Number(btn.dataset.miniStep);
+      const delta = Number(btn.dataset.delta || 0);
+      const cart = getTableCart(code);
+      const target = cart[idx];
+      if (!target) return;
+      const nextQty = (Number.parseInt(target.qty, 10) || 1) + delta;
+      if (nextQty <= 0) {
+        const removed = cart.splice(idx, 1)[0];
+        setTableCart(cart, code);
+        renderDrawer();
+        if (typeof renderMenu === 'function') renderMenu();
+        toast('Đã bỏ món khỏi giỏ', {
+          tone: 'info',
+          actionLabel: 'Hoàn tác',
+          onAction: () => {
+            const cur = getTableCart(code);
+            cur.splice(Math.min(idx, cur.length), 0, removed);
+            setTableCart(cur, code);
+            if (typeof renderMenu === 'function') renderMenu();
+          }
+        });
+      } else if (nextQty <= 10) {
+        const otherQty = cart.reduce((s, x, i) => (i !== idx && x.menuId === target.menuId ? s + (Number.parseInt(x.qty, 10) || 1) : s), 0);
+        if (otherQty + nextQty > 10) {
+          toast('Mỗi món tối đa 10 phần trong một lần gọi', 'info');
+          return;
+        }
+        target.qty = nextQty;
+        setTableCart(cart, code);
+        renderDrawer();
+        if (typeof renderMenu === 'function') renderMenu();
+      }
+      return;
+    }
+    if (btn.dataset.miniRemove !== undefined) {
+      const idx = Number(btn.dataset.miniRemove);
+      const cart = getTableCart(code);
+      cart.splice(idx, 1);
+      setTableCart(cart, code);
+      renderDrawer();
+      if (typeof renderMenu === 'function') renderMenu();
+    }
+  });
+
+  renderDrawer();
+  document.body.append(dialogEl);
+  if (typeof openDialogSafe === 'function') openDialogSafe(dialogEl);
+}
+
+document.addEventListener('click', e => {
+  const miniBtn = e.target.closest('[data-action="open-mini-cart"]');
+  if (miniBtn) {
+    e.preventDefault();
+    openMiniCartDrawer();
+    return;
+  }
+  const cartPill = e.target.closest('.header-cart-pill');
+  if (cartPill && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+    const pageKey = document.body?.dataset?.page || '';
+    if (pageKey !== 'cart') {
+      e.preventDefault();
+      openMiniCartDrawer();
+    }
+  }
+});
+
+window.openMiniCartDrawer = openMiniCartDrawer;
 window.getTableCart = getTableCart;
 window.setTableCart = setTableCart;
 window.reconcileTableCart = reconcileTableCart;

@@ -2,13 +2,56 @@
 // js/index.js - Trang chủ MenuMind: Nhịp phục vụ & Chọn bàn QR thời gian thực
 // ==========================================================================
 
-let homeZoneFilter = 'Tất cả';
+const HOME_ZONE_KEY = 'menumind:homeZone';
+let homeZoneFilter = (() => {
+  try { return sessionStorage.getItem(HOME_ZONE_KEY) || 'Tất cả'; } catch { return 'Tất cả'; }
+})();
+
+function renderReturningDinerBanner(tables) {
+  const host = document.querySelector('#returning-diner-banner');
+  if (!host) return;
+  const browseOnly = typeof isBrowseOnlyMode === 'function' ? isBrowseOnlyMode() : true;
+  if (browseOnly) {
+    host.innerHTML = '';
+    return;
+  }
+  const table = typeof getActiveTable === 'function' ? getActiveTable() : '';
+  const tObj = tables.find(t => t.id === table);
+  if (!table || !tObj || tObj.status === 'cleaning') {
+    host.innerHTML = '';
+    return;
+  }
+  const cartQty = typeof reconcileTableCart === 'function' ? reconcileTableCart(table).totalQty : 0;
+  const activeOrders = typeof getSessionOrders === 'function'
+    ? getSessionOrders(table).filter(o => o.status !== 'cancelled')
+    : [];
+  const summaryParts = [];
+  if (cartQty > 0) summaryParts.push(`${cartQty} món trong giỏ`);
+  if (activeOrders.length > 0) summaryParts.push(`${activeOrders.length} lượt đã gửi bếp`);
+  const summaryText = summaryParts.length ? summaryParts.join(' · ') : `Khu vực ${tObj.zone} · Sẵn sàng gọi món`;
+
+  host.innerHTML = `
+    <div class="notice-banner info" style="margin-block-end:18px;" role="status">
+      <div>
+        <strong>Bạn đang kết nối Bàn ${escapeHtml(table)}</strong>
+        <p>${escapeHtml(summaryText)}</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="button small primary" href="pages/diner-menu.html">Tiếp tục gọi món</a>
+        ${cartQty > 0 ? `<a class="button small quiet" href="pages/diner-table-order.html">Giỏ món (${cartQty})</a>` : ''}
+        ${activeOrders.length > 0 ? `<a class="button small quiet" href="pages/diner-order-status.html">Theo dõi đơn</a>` : ''}
+      </div>
+    </div>
+  `;
+}
 
 function homePage() {
   const tables = getStore('tables', appData.tables || []);
   const orders = getStore('orders', appData.orders || []);
   const menuItems = getStore('menuItems', appData.menuItems || []);
   const payments = getStore('payments', appData.payments || []);
+
+  renderReturningDinerBanner(tables);
 
   // 1. Cập nhật Hero Quick Facts & Service Pulse theo ngôn ngữ thân thiện với thực khách
   const activeOrders = orders.filter(o => ['new', 'cooking', 'ready'].includes(o.status));
@@ -55,6 +98,7 @@ function homePage() {
 
   // 3. Render bộ lọc khu vực
   const zones = ['Tất cả', ...new Set(tables.map(t => t.zone))];
+  if (!zones.includes(homeZoneFilter)) homeZoneFilter = 'Tất cả';
   const zoneBar = document.querySelector('#home-zone-filter');
   if (zoneBar) {
     zoneBar.innerHTML = zones.map(z => `
@@ -107,7 +151,7 @@ function homePage() {
       primaryBtn = `<button type="button" class="button small quiet" data-enter-table="${escapeHtml(t.id)}">Tôi đã đặt bàn này</button>`;
     } else {
       primaryBtn = `<button type="button" class="button small primary" data-enter-table="${escapeHtml(t.id)}">
-        ${t.status === 'occupied' ? 'Vào bàn & Gọi thêm' : 'Ngồi bàn này'}
+        ${isSelected ? 'Tiếp tục gọi món' : t.status === 'occupied' ? 'Vào bàn & Gọi thêm' : 'Ngồi bàn này'}
       </button>`;
     }
 
@@ -142,6 +186,7 @@ document.addEventListener('click', async e => {
 
   if (b.dataset.homeZone) {
     homeZoneFilter = b.dataset.homeZone;
+    try { sessionStorage.setItem(HOME_ZONE_KEY, homeZoneFilter); } catch {}
     homePage();
     return;
   }
@@ -155,6 +200,21 @@ document.addEventListener('click', async e => {
       toast(`Bàn ${code} đang được dọn dẹp, vui lòng chọn bàn khác`, 'error');
       return;
     }
+    const browseOnly = typeof isBrowseOnlyMode === 'function' ? isBrowseOnlyMode() : true;
+    const currentCode = !browseOnly && typeof getActiveTable === 'function' ? getActiveTable() : '';
+
+    if (target.status === 'occupied' && currentCode !== code) {
+      const ok = typeof confirmAction === 'function'
+        ? await confirmAction({
+            title: `Xác nhận ngồi ghép Bàn ${code}`,
+            message: `Bàn ${code} (${target.zone}) hiện đang có khách phục vụ. Bạn đang ngồi cùng nhóm tại Bàn ${code} và muốn gọi thêm món chung hóa đơn?`,
+            confirmLabel: `Đúng, vào Bàn ${code}`,
+            cancelLabel: 'Chọn bàn trống khác'
+          })
+        : true;
+      if (!ok) return;
+    }
+
     if (target.status === 'reserved') {
       const ok = typeof confirmAction === 'function'
         ? await confirmAction({

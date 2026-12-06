@@ -68,6 +68,18 @@ function mountThemeButton() {
     }
   }
 
+  // Gắn nút mở Bảng lệnh nhanh (⌘K) cho toàn bộ trang (giữ gọn trên màn hình nhỏ)
+  if (!headerActions.querySelector('.cmd-trigger')) {
+    const cmdBtn = document.createElement('button');
+    cmdBtn.className = 'cmd-trigger';
+    cmdBtn.type = 'button';
+    cmdBtn.dataset.action = 'open-command-palette';
+    cmdBtn.setAttribute('aria-label', 'Mở tìm kiếm & bảng lệnh nhanh (Ctrl+K)');
+    cmdBtn.setAttribute('title', 'Tìm nhanh trang, bàn, đơn, món (Ctrl/⌘+K)');
+    cmdBtn.innerHTML = `<span aria-hidden="true">⌕</span><kbd class="cmd-kbd">⌘K</kbd>`;
+    headerActions.insertBefore(cmdBtn, headerActions.firstChild);
+  }
+
   // Gắn huy hiệu Giỏ món nhanh trên toàn bộ các trang Thực khách (home, menu, dish-detail, status)
   const currentPageKey = document.body?.dataset?.page || '';
   const isDinerPage = ['home', 'menu', 'dish-detail', 'cart', 'status'].includes(currentPageKey);
@@ -78,7 +90,8 @@ function mountThemeButton() {
     cartLink.className = 'header-cart-pill';
     cartLink.href = cartHref;
     cartLink.setAttribute('aria-label', 'Mở giỏ món của bàn');
-    const count = typeof reconcileTableCart === 'function' ? reconcileTableCart().totalQty : 0;
+    const browseOnly = typeof isBrowseOnlyMode === 'function' && isBrowseOnlyMode();
+    const count = !browseOnly && typeof reconcileTableCart === 'function' ? reconcileTableCart().totalQty : 0;
     cartLink.innerHTML = `<span aria-hidden="true">🛒</span><span class="header-cart-text">Giỏ</span><span class="count" data-header-cart-count>${count}</span>`;
     if (rolePill && rolePill.parentNode === headerActions) {
       headerActions.insertBefore(cartLink, rolePill);
@@ -95,10 +108,15 @@ function mountThemeButton() {
     btn.setAttribute('title', 'Chuyển đổi giao diện Sáng / Tối');
     btn.innerHTML = `
       <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>
       <span class="sr-only">Chế độ sáng/tối</span>
     `;
-    headerActions.insertBefore(btn, headerActions.firstChild);
+    const cmdTrigger = headerActions.querySelector('.cmd-trigger');
+    if (cmdTrigger && cmdTrigger.nextSibling) {
+      headerActions.insertBefore(btn, cmdTrigger.nextSibling);
+    } else {
+      headerActions.insertBefore(btn, headerActions.firstChild);
+    }
     applyTheme(getPreferredTheme());
   }
 }
@@ -133,8 +151,12 @@ document.addEventListener('click', e => {
     const nav = document.querySelector('#global-nav');
     if (!nav) return;
     const isOpen = toggle.getAttribute('aria-expanded') === 'true';
-    toggle.setAttribute('aria-expanded', String(!isOpen));
-    nav.classList.toggle('open', !isOpen);
+    const nextOpen = !isOpen;
+    toggle.setAttribute('aria-expanded', String(nextOpen));
+    nav.classList.toggle('open', nextOpen);
+    if (nextOpen) {
+      nav.querySelector('a')?.focus?.();
+    }
     return;
   }
 
@@ -184,7 +206,7 @@ function updateRolePill() {
   const rolePill = document.querySelector('.role-pill');
   if (!rolePill) return;
   const currentPageKey = document.body?.dataset?.page || '';
-  const isDinerPage = ['home', 'menu', 'dish-detail', 'cart', 'status', '404'].includes(currentPageKey);
+  const isDinerPage = ['home', 'menu', 'dish-detail', 'cart', 'status', '404', 'not-found'].includes(currentPageKey);
   const session = typeof getAuthSession === 'function' ? getAuthSession() : null;
 
   if (isDinerPage) {
@@ -232,6 +254,8 @@ function getOperationalBadgeCounts() {
   const payments = getStore('payments', typeof appData !== 'undefined' ? appData.payments : []) || [];
   const tables = getStore('tables', typeof appData !== 'undefined' ? appData.tables : []) || [];
   const feedback = getStore('feedback', typeof appData !== 'undefined' ? appData.feedback : []) || [];
+  const serviceCalls = typeof getServiceCalls === 'function' ? getServiceCalls() : [];
+  const openCalls = serviceCalls.filter(c => c.status === 'open').length;
   const active = orders.filter(o => ['new', 'cooking', 'ready'].includes(o.status));
   const threshold = typeof getAlertThreshold === 'function' ? getAlertThreshold() : 15;
   const alertsOn = typeof isLateAlertEnabled === 'function' ? isLateAlertEnabled() : true;
@@ -239,7 +263,7 @@ function getOperationalBadgeCounts() {
     ? active.filter(o => getOrderWait(o) >= threshold).length
     : 0;
   const pendingPay = payments.filter(p => p.status === 'pending').length;
-  const cleaning = tables.filter(t => t.status === 'cleaning').length;
+  const cleaning = tables.filter(t => t.status === 'cleaning').length + openCalls;
   const unreplied = feedback.filter(f => (f.status || 'new') !== 'replied' && !f.reply).length;
   return {
     activeOrders: active.length,

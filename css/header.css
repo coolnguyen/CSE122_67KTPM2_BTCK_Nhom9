@@ -312,13 +312,62 @@
   }
 }
 
+.cmd-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 38px;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: .82rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color .18s ease, background .18s ease, color .18s ease;
+}
+
+.cmd-trigger:hover {
+  border-color: var(--leaf);
+  color: var(--leaf);
+  background: var(--blue-soft);
+}
+
+.cmd-trigger .cmd-kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: .68rem;
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .cmd-trigger {
+    width: 38px;
+    padding: 0;
+  }
+
+  .cmd-trigger .cmd-kbd {
+    display: none;
+  }
+}
+
 @media (pointer: coarse) {
+  .cmd-trigger,
   .theme-toggle,
   .header-cart-pill,
   .role-pill {
     min-height: 44px;
   }
 
+  .cmd-trigger,
   .theme-toggle {
     min-width: 44px;
   }
@@ -327,4 +376,12 @@
 .brand:hover .brand-mark {
   transform: rotate(0deg) scale(1.04);
   transition: transform .2s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-toggle:hover,
+  .theme-toggle:active,
+  .brand:hover .brand-mark {
+    transform: none !important;
+  }
 }

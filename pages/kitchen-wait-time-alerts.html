@@ -61,26 +61,29 @@
                             <p class="kicker">Cần hành động</p>
                             <h2 id="alert-summary-title">Đơn vượt ngưỡng</h2>
                         </div>
-                        <label class="compact-field">
-                            Ngưỡng
-                            <select id="alert-threshold">
-                                <option value="10">10 phút</option>
-                                <option value="15" selected>15 phút</option>
-                                <option value="20">20 phút</option>
-                            </select>
-                        </label>
+                        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                            <div id="batch-alert-actions"></div>
+                            <label class="compact-field">
+                                Ngưỡng
+                                <select id="alert-threshold">
+                                    <option value="10">10 phút</option>
+                                    <option value="15" selected>15 phút</option>
+                                    <option value="20">20 phút</option>
+                                </select>
+                            </label>
+                        </div>
                     </div>
                     <div id="alert-list">
                         <!-- Danh sách các đơn chờ lâu -->
                     </div>
                 </section>
 
-                <aside class="ai-panel">
+                <aside class="ai-panel" aria-labelledby="load-ai-title">
                     <div class="ai-head">
-                        <span>✦</span>
+                        <span aria-hidden="true">✦</span>
                         <div>
                             <p>Kitchen Load Predictor</p>
-                            <h2>Dự báo tải 30 phút tới</h2>
+                            <h2 id="load-ai-title">Dự báo tải 30 phút tới</h2>
                         </div>
                     </div>
                     <form id="load-form">

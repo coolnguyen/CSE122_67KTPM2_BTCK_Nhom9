@@ -5,13 +5,69 @@
  * ============================================================================
  */
 
+const MGR_MENU_FILTER_KEY = 'menumind:mgrMenuFilters';
+let mgrMenuFiltersRestored = false;
+const selectedDishIds = new Set();
+
+function loadMgrMenuFilters() {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(MGR_MENU_FILTER_KEY) || 'null');
+    if (raw && typeof raw === 'object') {
+      return {
+        query: String(raw.query || ''),
+        category: String(raw.category || 'all'),
+        status: String(raw.status || 'all'),
+        sort: String(raw.sort || 'default')
+      };
+    }
+  } catch {}
+  return { query: '', category: 'all', status: 'all', sort: 'default' };
+}
+
+function saveMgrMenuFilters() {
+  try {
+    sessionStorage.setItem(MGR_MENU_FILTER_KEY, JSON.stringify({
+      query: (document.querySelector('#manager-menu-search')?.value || '').trim(),
+      category: document.querySelector('#manager-menu-category-filter')?.value || 'all',
+      status: document.querySelector('#manager-menu-status-filter')?.value || 'all',
+      sort: document.querySelector('#manager-menu-sort')?.value || 'default'
+    }));
+  } catch {}
+}
+
 function getMenuItems() {
   return getStore('menuItems', appData.menuItems || []);
 }
 
+function syncBulkBar(visibleIds = []) {
+  const bar = document.querySelector('#menu-bulk-bar');
+  const countEl = document.querySelector('#menu-bulk-count');
+  const allItems = getMenuItems();
+  const validSet = new Set(allItems.map(i => i.id));
+  [...selectedDishIds].forEach(id => {
+    if (!validSet.has(id)) selectedDishIds.delete(id);
+  });
+
+  if (bar) {
+    bar.hidden = selectedDishIds.size === 0;
+  }
+  if (countEl) {
+    countEl.textContent = `Đã chọn ${selectedDishIds.size} món`;
+  }
+  const selectAll = document.querySelector('#menu-select-all');
+  if (selectAll && visibleIds.length) {
+    const selectedVisible = visibleIds.filter(id => selectedDishIds.has(id)).length;
+    selectAll.checked = selectedVisible === visibleIds.length;
+    selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visibleIds.length;
+  }
+}
+
 function renderMenuTableRows(items) {
   return items.map(item => `
-    <tr>
+    <tr class="${selectedDishIds.has(item.id) ? 'is-selected' : ''}">
+      <td class="col-select" data-label="Chọn">
+        <input type="checkbox" data-select-dish="${escapeHtml(item.id)}" ${selectedDishIds.has(item.id) ? 'checked' : ''} aria-label="Chọn món ${escapeHtml(item.name)}">
+      </td>
       <td data-label="Món">
         <div class="table-title">
           <span class="tiny-food" data-dish-id="${escapeHtml(item.id)}">
@@ -28,24 +84,40 @@ function renderMenuTableRows(items) {
       <td data-label="Lượt gọi">${item.orders || 0}</td>
       <td data-label="Trạng thái">${badge(item.available ? 'active' : 'inactive')}</td>
       <td data-label="Thao tác">
-        <div style="display:inline-flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <div class="row-action-group">
           <button type="button" class="link-button" data-edit-dish="${escapeHtml(item.id)}">Sửa</button>
+          <button type="button" class="link-button" data-dup-dish="${escapeHtml(item.id)}">Nhân bản</button>
           <button 
             type="button"
             class="link-button ${item.available ? 'danger-text' : ''}" 
             data-toggle-dish="${escapeHtml(item.id)}">
             ${item.available ? 'Tạm ẩn' : 'Mở bán'}
           </button>
+          <button type="button" class="link-button danger-text" data-delete-dish="${escapeHtml(item.id)}">Xóa</button>
         </div>
       </td>
     </tr>
   `).join('');
 }
 
-function applyMenuFilters() {
+function applyMenuFilters(restoreFocusSelector = '') {
+  if (!mgrMenuFiltersRestored) {
+    mgrMenuFiltersRestored = true;
+    const saved = loadMgrMenuFilters();
+    const s = document.querySelector('#manager-menu-search');
+    const c = document.querySelector('#manager-menu-category-filter');
+    const st = document.querySelector('#manager-menu-status-filter');
+    const so = document.querySelector('#manager-menu-sort');
+    if (s) s.value = saved.query;
+    if (c) c.value = saved.category;
+    if (st) st.value = saved.status;
+    if (so) so.value = saved.sort;
+  }
+
   const query = (document.querySelector('#manager-menu-search')?.value || '').trim();
   const categoryFilter = document.querySelector('#manager-menu-category-filter')?.value || 'all';
   const statusFilter = document.querySelector('#manager-menu-status-filter')?.value || 'all';
+  const sortMode = document.querySelector('#manager-menu-sort')?.value || 'default';
 
   const allItems = getMenuItems();
 
@@ -58,6 +130,18 @@ function applyMenuFilters() {
     const matchesStatus = statusFilter === 'all' || (statusFilter === 'available' ? item.available : !item.available);
     return matchesQuery && matchesCategory && matchesStatus;
   });
+
+  if (sortMode === 'orders-desc') {
+    filtered.sort((a, b) => (Number(b.orders) || 0) - (Number(a.orders) || 0));
+  } else if (sortMode === 'price-asc') {
+    filtered.sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+  } else if (sortMode === 'price-desc') {
+    filtered.sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0));
+  } else if (sortMode === 'time-asc') {
+    filtered.sort((a, b) => (Number(a.time) || 15) - (Number(b.time) || 15));
+  } else if (sortMode === 'name-asc') {
+    filtered.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi'));
+  }
 
   const tableEl = document.querySelector('#manager-menu-table');
   const countBadge = document.querySelector('#menu-count-badge');
@@ -82,6 +166,9 @@ function applyMenuFilters() {
       <table>
         <thead>
           <tr>
+            <th scope="col" class="col-select">
+              <input type="checkbox" id="menu-select-all" aria-label="Chọn tất cả món đang hiển thị">
+            </th>
             <th scope="col">Món</th>
             <th scope="col">Danh mục</th>
             <th scope="col">Giá</th>
@@ -95,6 +182,11 @@ function applyMenuFilters() {
         </tbody>
       </table>
     `;
+  }
+
+  syncBulkBar(filtered.map(i => i.id));
+  if (restoreFocusSelector) {
+    document.querySelector(restoreFocusSelector)?.focus?.();
   }
 }
 
@@ -113,6 +205,7 @@ function openDishModal(dish = null) {
   const timeInput = document.querySelector('#dish-prep-time');
   const spicyInput = document.querySelector('#dish-spicy-level');
   const vegInput = document.querySelector('#dish-vegetarian');
+  const tagsInput = document.querySelector('#dish-tags');
   const descInput = document.querySelector('#dish-description');
   const preview = document.querySelector('#dish-image-preview');
   const errBox = document.querySelector('#dish-dialog-error');
@@ -136,18 +229,128 @@ function openDishModal(dish = null) {
     if (timeInput) timeInput.value = dish.time || 15;
     if (spicyInput) spicyInput.value = String(Math.min(3, Math.max(0, Number(dish.spicy || 0))));
     if (vegInput) vegInput.checked = Boolean(dish.vegetarian);
+    if (tagsInput) tagsInput.value = Array.isArray(dish.tags) ? dish.tags.join(', ') : '';
     if (descInput) descInput.value = dish.description || '';
   } else {
     if (title) title.textContent = 'Thêm món mới';
     if (editIdInput) editIdInput.value = '';
     if (vegInput) vegInput.checked = false;
+    if (tagsInput) tagsInput.value = '';
   }
 
   openDialogSafe(dialog);
+  nameInput?.focus?.();
+}
+
+function openBulkPriceDialog() {
+  if (!selectedDishIds.size || !document.body) return;
+  document.querySelector('#bulk-price-dialog')?.remove();
+
+  const items = getMenuItems();
+  const targets = items.filter(i => selectedDishIds.has(i.id));
+  if (!targets.length) return;
+
+  const dialogEl = document.createElement('dialog');
+  dialogEl.id = 'bulk-price-dialog';
+  dialogEl.dataset.ephemeral = 'true';
+  dialogEl.setAttribute('aria-labelledby', 'bulk-price-title');
+  dialogEl.innerHTML = `
+    <div class="dialog-head">
+      <h2 id="bulk-price-title">Điều chỉnh giá hàng loạt (${targets.length} món)</h2>
+      <button type="button" class="icon-button" data-close="bulk-price-dialog" aria-label="Đóng">×</button>
+    </div>
+    <form id="bulk-price-form" class="dialog-body">
+      <div class="form-field">
+        <label for="bulk-price-pct">Tỷ lệ điều chỉnh (% · nhập số dương để tăng, số âm để giảm)</label>
+        <input id="bulk-price-pct" name="pct" type="number" min="-50" max="100" step="1" value="10" required>
+        <small>Giá mới sẽ tự làm tròn theo bội số 1.000₫ (tối thiểu 1.000₫).</small>
+      </div>
+      <div class="quick-note-chips">
+        <button type="button" class="quick-note-chip" data-pct-preset="-10">−10%</button>
+        <button type="button" class="quick-note-chip" data-pct-preset="-5">−5%</button>
+        <button type="button" class="quick-note-chip" data-pct-preset="5">+5%</button>
+        <button type="button" class="quick-note-chip" data-pct-preset="10">+10%</button>
+        <button type="button" class="quick-note-chip" data-pct-preset="15">+15%</button>
+      </div>
+      <p id="bulk-price-preview" class="fine-print" style="text-align:left;"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button quiet" data-close="bulk-price-dialog">Hủy</button>
+        <button type="submit" class="button primary">Áp dụng giá mới</button>
+      </div>
+    </form>
+  `;
+
+  const updatePreview = () => {
+    const pct = Number(dialogEl.querySelector('#bulk-price-pct')?.value || 0);
+    const sample = targets[0];
+    const nextPrice = Math.max(1000, Math.round((Number(sample.price || 0) * (1 + pct / 100)) / 1000) * 1000);
+    const previewEl = dialogEl.querySelector('#bulk-price-preview');
+    if (previewEl) {
+      previewEl.textContent = `Ví dụ "${sample.name}": ${money(sample.price)} → ${money(nextPrice)}`;
+    }
+  };
+
+  dialogEl.addEventListener('input', updatePreview);
+  dialogEl.addEventListener('click', ev => {
+    const preset = ev.target.closest('[data-pct-preset]');
+    if (preset) {
+      const inp = dialogEl.querySelector('#bulk-price-pct');
+      if (inp) {
+        inp.value = preset.dataset.pctPreset;
+        updatePreview();
+      }
+    }
+  });
+  dialogEl.addEventListener('submit', ev => {
+    ev.preventDefault();
+    const pct = Number(dialogEl.querySelector('#bulk-price-pct')?.value || 0);
+    if (!Number.isFinite(pct) || pct < -50 || pct > 100 || pct === 0) {
+      toast('Nhập tỷ lệ điều chỉnh hợp lệ từ −50% đến +100% (khác 0%)', 'error');
+      return;
+    }
+    const all = getMenuItems();
+    const prevSnapshot = all.map(x => ({ id: x.id, price: x.price }));
+    let changed = 0;
+    all.forEach(item => {
+      if (selectedDishIds.has(item.id)) {
+        item.price = Math.max(1000, Math.round((Number(item.price || 0) * (1 + pct / 100)) / 1000) * 1000);
+        changed++;
+        if (typeof updateMenuRemote === 'function') updateMenuRemote(item).catch(console.warn);
+      }
+    });
+    setStore('menuItems', all);
+    appData.menuItems = all;
+    selectedDishIds.clear();
+    closeDialogSafe(dialogEl);
+    applyMenuFilters();
+    toast(`Đã điều chỉnh giá ${pct > 0 ? '+' : ''}${pct}% cho ${changed} món`, {
+      tone: 'success',
+      actionLabel: 'Hoàn tác',
+      onAction: () => {
+        const cur = getMenuItems();
+        prevSnapshot.forEach(snap => {
+          const target = cur.find(i => i.id === snap.id);
+          if (target) target.price = snap.price;
+        });
+        setStore('menuItems', cur);
+        appData.menuItems = cur;
+        applyMenuFilters();
+        toast('Đã hoàn tác bảng giá cũ', 'info');
+      }
+    });
+  });
+
+  document.body.append(dialogEl);
+  openDialogSafe(dialogEl);
+  updatePreview();
+  dialogEl.querySelector('#bulk-price-pct')?.focus?.();
 }
 
 const debouncedManagerMenuSearch = typeof debounce === 'function'
-  ? debounce(() => applyMenuFilters(), 220)
+  ? debounce(() => {
+      saveMgrMenuFilters();
+      applyMenuFilters();
+    }, 220)
   : () => applyMenuFilters();
 
 document.addEventListener('input', e => {
@@ -172,8 +375,37 @@ document.addEventListener('input', e => {
 });
 
 document.addEventListener('change', e => {
-  if (e.target.id === 'manager-menu-category-filter' || e.target.id === 'manager-menu-status-filter') {
+  if (
+    e.target.id === 'manager-menu-category-filter' ||
+    e.target.id === 'manager-menu-status-filter' ||
+    e.target.id === 'manager-menu-sort'
+  ) {
+    saveMgrMenuFilters();
     applyMenuFilters();
+    return;
+  }
+
+  if (e.target.id === 'menu-select-all') {
+    const checkboxes = document.querySelectorAll('[data-select-dish]');
+    checkboxes.forEach(cb => {
+      cb.checked = e.target.checked;
+      const id = cb.dataset.selectDish;
+      if (e.target.checked) selectedDishIds.add(id);
+      else selectedDishIds.delete(id);
+      cb.closest('tr')?.classList.toggle('is-selected', e.target.checked);
+    });
+    syncBulkBar([...checkboxes].map(cb => cb.dataset.selectDish));
+    return;
+  }
+
+  if (e.target.dataset.selectDish) {
+    const id = e.target.dataset.selectDish;
+    if (e.target.checked) selectedDishIds.add(id);
+    else selectedDishIds.delete(id);
+    e.target.closest('tr')?.classList.toggle('is-selected', e.target.checked);
+    const visibleIds = [...document.querySelectorAll('[data-select-dish]')].map(cb => cb.dataset.selectDish);
+    syncBulkBar(visibleIds);
+    return;
   }
 
   if (e.target.id === 'dish-category') {
@@ -208,27 +440,84 @@ document.addEventListener('change', e => {
   }
 });
 
-function setDishAvailability(dishId, available) {
+function setDishAvailability(dishId, available, restoreFocus = false) {
   const items = getMenuItems();
   const item = items.find(x => x.id === dishId);
   if (!item) return null;
   item.available = Boolean(available);
   setStore('menuItems', items);
   appData.menuItems = items;
-  applyMenuFilters();
+  applyMenuFilters(restoreFocus ? `[data-toggle-dish="${dishId}"]` : '');
   if (typeof updateMenuRemote === 'function') {
     updateMenuRemote(item).catch(console.warn);
   }
   return item;
 }
 
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
 
   if (b.id === 'btn-open-add-dish') {
     openDishModal(null);
     return;
+  }
+
+  if (b.dataset.bulkMenu) {
+    const mode = b.dataset.bulkMenu;
+    if (mode === 'clear') {
+      selectedDishIds.clear();
+      applyMenuFilters();
+      return;
+    }
+    if (mode === 'price') {
+      openBulkPriceDialog();
+      return;
+    }
+    if (mode === 'enable' || mode === 'disable') {
+      const nextAvail = mode === 'enable';
+      const count = selectedDishIds.size;
+      if (!count) return;
+      const ok = typeof confirmAction === 'function'
+        ? await confirmAction({
+            title: `${nextAvail ? 'Mở bán' : 'Tạm ẩn'} ${count} món đã chọn`,
+            message: `Thực đơn thực khách sẽ được cập nhật tức thì cho ${count} món này.`,
+            confirmLabel: nextAvail ? `Mở bán ${count} món` : `Tạm ẩn ${count} món`,
+            tone: nextAvail ? 'primary' : 'danger'
+          })
+        : true;
+      if (!ok) return;
+
+      const items = getMenuItems();
+      const prevSnap = items.map(x => ({ id: x.id, available: Boolean(x.available) }));
+      items.forEach(item => {
+        if (selectedDishIds.has(item.id)) {
+          item.available = nextAvail;
+          if (typeof updateMenuRemote === 'function') updateMenuRemote(item).catch(console.warn);
+        }
+      });
+      setStore('menuItems', items);
+      appData.menuItems = items;
+      selectedDishIds.clear();
+      applyMenuFilters();
+      if (typeof announceSR === 'function') announceSR(`Đã ${nextAvail ? 'mở bán' : 'tạm ẩn'} ${count} món`);
+      toast(`Đã ${nextAvail ? 'mở bán' : 'tạm ẩn'} ${count} món ăn`, {
+        tone: 'info',
+        actionLabel: 'Hoàn tác',
+        onAction: () => {
+          const cur = getMenuItems();
+          prevSnap.forEach(s => {
+            const t = cur.find(i => i.id === s.id);
+            if (t) t.available = s.available;
+          });
+          setStore('menuItems', cur);
+          appData.menuItems = cur;
+          applyMenuFilters();
+          toast('Đã hoàn tác thao tác hàng loạt trên thực đơn', 'info');
+        }
+      });
+      return;
+    }
   }
 
   if (b.dataset.editDish) {
@@ -238,13 +527,78 @@ document.addEventListener('click', e => {
     return;
   }
 
+  if (b.dataset.dupDish) {
+    const items = getMenuItems();
+    const src = items.find(x => x.id === b.dataset.dupDish);
+    if (!src) return;
+    let copyName = `${src.name} (Bản sao)`;
+    let suffix = 2;
+    while (items.some(x => String(x.name || '').toLowerCase() === copyName.toLowerCase())) {
+      copyName = `${src.name} (Bản sao ${suffix++})`;
+    }
+    const copy = {
+      ...JSON.parse(JSON.stringify(src)),
+      id: uid('m'),
+      name: copyName,
+      orders: 0
+    };
+    items.unshift(copy);
+    setStore('menuItems', items);
+    appData.menuItems = items;
+    if (typeof createMenuItemRemote === 'function') createMenuItemRemote(copy).catch(console.warn);
+    applyMenuFilters();
+    toast(`Đã nhân bản món "${copy.name}"`);
+    return;
+  }
+
+  if (b.dataset.deleteDish) {
+    const dishId = b.dataset.deleteDish;
+    const items = getMenuItems();
+    const idx = items.findIndex(x => x.id === dishId);
+    if (idx === -1) return;
+    const target = items[idx];
+    const ok = typeof confirmAction === 'function'
+      ? await confirmAction({
+          title: `Xóa món "${target.name}"`,
+          message: `Xóa món "${target.name}" khỏi thực đơn? Các đơn hàng đã đặt trước đó vẫn giữ nguyên dữ liệu lịch sử.`,
+          confirmLabel: 'Xóa món',
+          tone: 'danger'
+        })
+      : true;
+    if (!ok) return;
+
+    const removed = items.splice(idx, 1)[0];
+    selectedDishIds.delete(dishId);
+    setStore('menuItems', items);
+    appData.menuItems = items;
+    applyMenuFilters();
+    toast(`Đã xóa món "${removed.name}"`, {
+      tone: 'info',
+      actionLabel: 'Hoàn tác',
+      onAction: () => {
+        const cur = getMenuItems();
+        if (!cur.some(i => i.id === removed.id)) {
+          cur.splice(Math.min(idx, cur.length), 0, removed);
+          setStore('menuItems', cur);
+          appData.menuItems = cur;
+          applyMenuFilters();
+          toast(`Đã khôi phục món "${removed.name}"`);
+        }
+      }
+    });
+    return;
+  }
+
   if (b.id === 'btn-reset-menu-filters') {
     const searchInput = document.querySelector('#manager-menu-search');
     const catSelect = document.querySelector('#manager-menu-category-filter');
     const statusSelect = document.querySelector('#manager-menu-status-filter');
+    const sortSelect = document.querySelector('#manager-menu-sort');
     if (searchInput) searchInput.value = '';
     if (catSelect) catSelect.value = 'all';
     if (statusSelect) statusSelect.value = 'all';
+    if (sortSelect) sortSelect.value = 'default';
+    saveMgrMenuFilters();
     applyMenuFilters();
     toast('Đã đặt lại bộ lọc thực đơn về mặc định');
     return;
@@ -257,14 +611,14 @@ document.addEventListener('click', e => {
     if (!item) return;
 
     const prevAvailable = Boolean(item.available);
-    setDishAvailability(dishId, !prevAvailable);
+    setDishAvailability(dishId, !prevAvailable, true);
 
     const actionText = !prevAvailable ? 'mở bán lại' : 'tạm ẩn';
     toast(`Đã ${actionText} món "${item.name}"`, {
       tone: 'info',
       actionLabel: 'Hoàn tác',
       onAction: () => {
-        setDishAvailability(dishId, prevAvailable);
+        setDishAvailability(dishId, prevAvailable, true);
         toast(`Đã hoàn tác trạng thái món "${item.name}"`);
       }
     });
@@ -284,6 +638,10 @@ document.addEventListener('submit', async e => {
   const prepTime = Math.min(180, Math.max(1, parseInt(fd.get('time'), 10) || 15));
   const spicyLevel = Math.min(3, Math.max(0, parseInt(fd.get('spicy'), 10) || 0));
   const vegetarian = fd.has('vegetarian');
+  const rawTags = String(fd.get('tags') || '').trim();
+  const parsedTags = rawTags
+    ? [...new Set(rawTags.split(',').map(s => s.trim().toLowerCase()).filter(Boolean))].slice(0, 8)
+    : ['mới', category.toLowerCase()];
   const description = String(fd.get('description') || '').trim();
   const file = fd.get('image');
 
@@ -353,6 +711,7 @@ document.addEventListener('submit', async e => {
       existingItem.time = prepTime;
       existingItem.spicy = spicyLevel;
       existingItem.vegetarian = vegetarian;
+      existingItem.tags = parsedTags;
       existingItem.image = imagePath;
       existingItem.description = description;
       if (typeof updateMenuRemote === 'function') {
@@ -373,7 +732,7 @@ document.addEventListener('submit', async e => {
         emoji: '🍽️',
         image: imagePath,
         description,
-        tags: ['mới', category.toLowerCase()]
+        tags: parsedTags
       };
       if (typeof createMenuItemRemote === 'function') {
         await createMenuItemRemote(newDish).catch(console.warn);
@@ -408,4 +767,22 @@ document.addEventListener('submit', async e => {
   }
 });
 
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (typeof isTypingTarget === 'function' && isTypingTarget(e.target)) return;
+  if (document.querySelector('dialog[open]')) return;
+  if (e.key === 'n' || e.key === 'N') {
+    e.preventDefault();
+    openDishModal(null);
+  }
+});
+
+if (typeof registerPageShortcuts === 'function') {
+  registerPageShortcuts([
+    { keys: '/', desc: 'Tìm nhanh món ăn' },
+    { keys: 'N', desc: 'Mở hộp thoại thêm món mới' }
+  ]);
+}
+
 bootPage(managerMenuPage);
+

@@ -94,6 +94,19 @@
                             <option value="USD">USD · Đô la Mỹ ($)</option>
                         </select>
                     </div>
+                    <div class="billing-grid">
+                        <div class="form-field">
+                            <label for="setting-service-fee">Phí phục vụ (0–20%)</label>
+                            <input name="serviceFeeRate" id="setting-service-fee" type="number" min="0" max="20" step="0.5" value="5" aria-describedby="err-setting-service-fee">
+                            <span class="field-error" id="err-setting-service-fee" role="alert"></span>
+                        </div>
+                        <div class="form-field">
+                            <label for="setting-vat-rate">Thuế VAT (0–15%)</label>
+                            <input name="vatRate" id="setting-vat-rate" type="number" min="0" max="15" step="0.5" value="0" aria-describedby="err-setting-vat-rate">
+                            <span class="field-error" id="err-setting-vat-rate" role="alert"></span>
+                        </div>
+                    </div>
+                    <p id="billing-formula-preview" class="fine-print" aria-live="polite"></p>
                 </section>
 
                 <!-- ========================================================== -->
@@ -135,13 +148,29 @@
                 </section>
 
                 <!-- ========================================================== -->
-                <!-- VÙNG 5: HÀNH ĐỘNG LƯU & VÙNG NGUY HIỂM (DANGER ZONE)        -->
-                <!-- Chức năng: Lưu cấu hình & Khôi phục tách biệt an toàn       -->
+                <!-- VÙNG 5: HÀNH ĐỘNG LƯU, SAO LƯU & VÙNG NGUY HIỂM           -->
+                <!-- Chức năng: Lưu cấu hình, Backup/Restore JSON & Khôi phục   -->
                 <!-- ========================================================== -->
                 <div class="settings-actions">
-                    <button class="button primary" id="btn-save-settings" type="submit">Lưu cài đặt</button>
-                    <span id="settings-unsaved-note" class="fine-print" hidden>Có thay đổi chưa được lưu</span>
+                    <button class="button primary" id="btn-save-settings" data-shortcut-save="1" type="submit">Lưu cài đặt</button>
+                    <span id="settings-unsaved-note" class="fine-print" hidden>Có thay đổi chưa được lưu (nhấn Ctrl/⌘+S để lưu nhanh)</span>
                 </div>
+
+                <section class="surface backup-zone" aria-label="Sao lưu và khôi phục dữ liệu nhà hàng">
+                    <div class="section-title compact">
+                        <div>
+                            <p class="kicker">An toàn dữ liệu · Chống mất trắng trình duyệt</p>
+                            <h2>Sao lưu &amp; Khôi phục toàn bộ dữ liệu JSON</h2>
+                            <p class="fine-print">Xuất toàn bộ thực đơn, bàn ăn, đơn hàng, hóa đơn, phản hồi, nhân sự và cấu hình thành tệp JSON để lưu trữ hoặc chuyển máy.</p>
+                        </div>
+                        <div class="backup-actions">
+                            <button type="button" class="button primary" id="btn-backup-json">⬇ Tải bản sao lưu JSON</button>
+                            <label class="button quiet backup-upload-label" for="input-restore-json" tabindex="0">⬆ Khôi phục từ tệp JSON</label>
+                            <input id="input-restore-json" type="file" accept=".json,application/json" hidden>
+                        </div>
+                    </div>
+                    <p id="backup-status-note" class="fine-print" aria-live="polite"></p>
+                </section>
 
                 <section class="surface danger-zone">
                     <div class="section-title compact" style="margin-block-end:16px;">

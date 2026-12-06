@@ -3,6 +3,7 @@
 // ==========================================================================
 
 const MENU_FILTER_KEY = 'menumind:menuFilters';
+const DINER_PROFILE_KEY = 'menumind:dinerProfile';
 
 function loadSavedMenuFilters() {
   const urlQ = (new URLSearchParams(location.search).get('q') || '').trim();
@@ -15,7 +16,11 @@ function loadSavedMenuFilters() {
   return {
     q: urlQ || String(saved.q || '').trim(),
     category: String(saved.category || 'Tất cả'),
-    sort: String(saved.sort || 'popular')
+    sort: String(saved.sort || 'popular'),
+    vegOnly: Boolean(saved.vegOnly),
+    noSpicy: Boolean(saved.noSpicy),
+    fastOnly: Boolean(saved.fastOnly),
+    budgetOnly: Boolean(saved.budgetOnly)
   };
 }
 
@@ -27,10 +32,41 @@ function persistMenuFilters() {
   }
 }
 
+function loadDinerProfile() {
+  try {
+    const raw = localStorage.getItem(DINER_PROFILE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return {
+      taste: String(parsed?.taste || ''),
+      avoid: String(parsed?.avoid || '').trim()
+    };
+  } catch {
+    return { taste: '', avoid: '' };
+  }
+}
+
+function saveDinerProfile(profile) {
+  try {
+    const clean = {
+      taste: String(profile?.taste || '').trim(),
+      avoid: String(profile?.avoid || '').trim().slice(0, 140)
+    };
+    if (!clean.taste && !clean.avoid) {
+      localStorage.removeItem(DINER_PROFILE_KEY);
+    } else {
+      localStorage.setItem(DINER_PROFILE_KEY, JSON.stringify(clean));
+    }
+    return clean;
+  } catch {
+    return { taste: '', avoid: '' };
+  }
+}
+
 let menuFilters = loadSavedMenuFilters();
 let tasteCandidateIndex = 0;
 let lastTasteSignature = '';
 let tasteAiTimer = null;
+const recentAddTimestamps = new Map();
 
 function normalizeMenuText(value) {
   return String(value || '')
@@ -73,6 +109,49 @@ function containsAvoidedIngredient(item, avoid) {
     });
 }
 
+function getMatchedAllergens(item, avoidStr) {
+  return String(avoidStr || '')
+    .split(',')
+    .map(t => t.trim())
+    .filter(Boolean)
+    .filter(term => {
+      if (normalizeMenuText(term) === 'cay' && Number(item.spicy || 0) > 0) return true;
+      return matchesMenuQuery(item, term);
+    });
+}
+
+function filterAndSortMenuItems(items, filters = {}) {
+  const f = {
+    q: '',
+    category: 'Tất cả',
+    sort: 'popular',
+    vegOnly: false,
+    noSpicy: false,
+    fastOnly: false,
+    budgetOnly: false,
+    ...filters
+  };
+  const result = (Array.isArray(items) ? items : []).filter(i => {
+    if (!i || !i.available) return false;
+    if (f.category !== 'Tất cả' && i.category !== f.category) return false;
+    if (f.vegOnly && !i.vegetarian) return false;
+    if (f.noSpicy && Number(i.spicy || 0) > 0) return false;
+    if (f.fastOnly && (Number(i.time) || 99) > 10) return false;
+    if (f.budgetOnly && (Number(i.price) || 0) > 100000) return false;
+    return matchesMenuQuery(i, f.q);
+  });
+
+  if (f.sort === 'price-low') result.sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
+  else if (f.sort === 'price-high') result.sort((a, b) => Number(b.price || 0) - Number(a.price || 0));
+  else if (f.sort === 'time') result.sort((a, b) => Number(a.time || 0) - Number(b.time || 0));
+  else if (f.sort === 'rating') result.sort((a, b) => (Number(b.rating || 0) - Number(a.rating || 0)) || ((b.orders || 0) - (a.orders || 0)));
+  else result.sort((a, b) => (Number(b.orders || 0) - Number(a.orders || 0)));
+  return result;
+}
+window.filterAndSortMenuItems = filterAndSortMenuItems;
+window.loadDinerProfile = loadDinerProfile;
+window.getMatchedAllergens = getMatchedAllergens;
+
 function renderDinerStatusBanner(table) {
   const banner = document.querySelector('#diner-status-banner');
   if (!banner) return;
@@ -84,11 +163,14 @@ function renderDinerStatusBanner(table) {
   const locked = !browseOnly && paymentLocksOrdering(undefined, table);
 
   if (qrWarn) {
+    const warnMsg = typeof qrWarn === 'string'
+      ? qrWarn
+      : (qrWarn?.message || 'Phiên QR không còn hiệu lực. Vui lòng chọn bàn mới hoặc quét lại mã QR.');
     banner.innerHTML = `
       <div class="notice-banner danger" role="alert">
         <div>
           <strong>Phiên QR không còn hiệu lực</strong>
-          <p>${escapeHtml(qrWarn)}</p>
+          <p>${escapeHtml(warnMsg)}</p>
         </div>
         <button type="button" class="button small primary" data-action="open-table-picker">Chọn bàn mới</button>
       </div>
@@ -139,6 +221,62 @@ function renderDinerStatusBanner(table) {
   banner.innerHTML = '';
 }
 
+function hydrateDinerProfileUI() {
+  const profile = loadDinerProfile();
+  const tasteSel = document.querySelector('#taste-select') || document.querySelector('#taste-form select[name="taste"]');
+  const avoidInput = document.querySelector('#taste-avoid');
+  if (tasteSel && profile.taste && document.activeElement !== tasteSel) {
+    tasteSel.value = profile.taste;
+  }
+  if (avoidInput && document.activeElement !== avoidInput) {
+    avoidInput.value = profile.avoid;
+  }
+  const activeTokens = profile.avoid
+    .split(',')
+    .map(t => normalizeMenuText(t))
+    .filter(Boolean);
+
+  document.querySelectorAll('.allergen-chip').forEach(btn => {
+    const tok = normalizeMenuText(btn.dataset.allergen || '');
+    const isOn = activeTokens.includes(tok);
+    btn.classList.toggle('active', isOn);
+    btn.setAttribute('aria-pressed', String(isOn));
+  });
+
+  const resetBtn = document.querySelector('#btn-reset-taste-profile');
+  if (resetBtn) resetBtn.hidden = !(profile.taste || profile.avoid);
+
+  const activePill = document.querySelector('#active-allergen-pill');
+  if (activePill) {
+    if (profile.avoid) {
+      activePill.textContent = `⚠ Đang cảnh báo tránh: ${profile.avoid}`;
+      activePill.hidden = false;
+    } else {
+      activePill.hidden = true;
+    }
+  }
+}
+
+function syncDietFilterBarUI() {
+  document.querySelectorAll('[data-diet-toggle]').forEach(btn => {
+    const key = btn.dataset.dietToggle;
+    const active = Boolean(menuFilters[key]);
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  const hasAnyFilter = Boolean(
+    menuFilters.q ||
+    menuFilters.category !== 'Tất cả' ||
+    menuFilters.vegOnly ||
+    menuFilters.noSpicy ||
+    menuFilters.fastOnly ||
+    menuFilters.budgetOnly ||
+    menuFilters.sort !== 'popular'
+  );
+  const clearBtn = document.querySelector('#btn-clear-diet-filters');
+  if (clearBtn) clearBtn.hidden = !hasAnyFilter;
+}
+
 function dinerMenuPage() {
   const browseOnly = typeof isBrowseOnlyMode === 'function' ? isBrowseOnlyMode() : false;
   const table = typeof getActiveTable === 'function' ? getActiveTable() : (sessionStorage.getItem('menumind:table') || 'A01');
@@ -158,6 +296,15 @@ function dinerMenuPage() {
     sortSelect.value = menuFilters.sort;
   }
 
+  if (typeof registerPageShortcuts === 'function') {
+    registerPageShortcuts([
+      { keys: '/', desc: 'Tìm nhanh tên món hoặc nguyên liệu' },
+      { keys: 'Ctrl / ⌘ + K', desc: 'Mở bảng lệnh & tìm món toàn hệ thống' }
+    ]);
+  }
+
+  hydrateDinerProfileUI();
+  syncDietFilterBarUI();
   renderDinerStatusBanner(table);
   renderCategories();
   renderMenu();
@@ -183,12 +330,7 @@ function renderCategories() {
 
 function renderMenu() {
   const menuItems = getStore('menuItems', appData.menuItems || []);
-  let items = menuItems.filter(
-    i => i.available && (menuFilters.category === 'Tất cả' || i.category === menuFilters.category) && matchesMenuQuery(i, menuFilters.q)
-  );
-  if (menuFilters.sort === 'price-low') items.sort((a, b) => a.price - b.price);
-  if (menuFilters.sort === 'time') items.sort((a, b) => a.time - b.time);
-  if (menuFilters.sort === 'popular') items.sort((a, b) => (b.orders || 0) - (a.orders || 0));
+  const items = filterAndSortMenuItems(menuItems, menuFilters);
 
   const grid = document.querySelector('#menu-grid');
   const countEl = document.querySelector('#menu-count');
@@ -202,6 +344,7 @@ function renderMenu() {
           `<button type="button" class="button quiet" data-action="clear-filter">Xóa bộ lọc</button>`
         );
   }
+  syncDietFilterBarUI();
 }
 
 function dishCard(i) {
@@ -213,9 +356,15 @@ function dishCard(i) {
     ? `diner-dish-detail.html?id=${encodeURIComponent(i.id)}`
     : `diner-dish-detail.html?id=${encodeURIComponent(i.id)}&table=${encodeURIComponent(table)}`;
 
+  const profile = loadDinerProfile();
+  const matchedAllergens = profile.avoid ? getMatchedAllergens(i, profile.avoid) : [];
+
   const badges = [];
-  if (i.vegetarian) badges.push('<span class="dish-diet-badge veg">🌱 Chay</span>');
-  if (Number(i.spicy || 0) > 0) badges.push(`<span class="dish-diet-badge spicy">${'🌶️'.repeat(Math.min(3, Number(i.spicy)))}</span>`);
+  if (i.vegetarian) badges.push('<span class="dish-badge veg">🌱 Chay</span>');
+  if (Number(i.spicy || 0) > 0) badges.push(`<span class="dish-badge spicy">${'🌶️'.repeat(Math.min(3, Number(i.spicy)))}</span>`);
+  if (matchedAllergens.length) {
+    badges.push(`<span class="allergen-warning-pill" title="Khớp thành phần bạn muốn tránh">⚠ Có ${escapeHtml(matchedAllergens[0])}</span>`);
+  }
 
   const actionControls = inCartQty > 0 && !locked
     ? `<div class="card-qty-stepper" aria-label="Điều chỉnh số lượng ${escapeHtml(i.name)}">
@@ -284,17 +433,18 @@ function renderFloatingCartBar() {
 
   bar.hidden = false;
   document.body.classList.add('has-floating-cart');
+  const feeRate = summary?.serviceFeeRate ?? 5;
   const warnText = summary?.unavailableItems?.length
-    ? `⚠ Có ${summary.unavailableItems.length} món tạm hết — mở giỏ để kiểm tra`
-    : 'Chưa gồm 5% phí phục vụ · Gửi trực tiếp vào bếp';
+    ? `⚠ Có ${summary.unavailableItems.length} món tạm hết — bấm để xem nhanh`
+    : `Chưa gồm ${feeRate}% phí phục vụ · Bấm để xem nhanh giỏ`;
   bar.innerHTML = `
-    <div class="floating-cart-info">
+    <button type="button" class="floating-cart-info floating-cart-trigger" data-action="open-mini-cart" aria-label="Mở ngăn xem nhanh giỏ món Bàn ${escapeHtml(table)}">
       <span class="floating-cart-badge">${totalQty} món</span>
       <div>
-        <strong>Tạm tính Bàn ${escapeHtml(table)}: ${money(subtotal)}</strong>
+        <strong>Tạm tính Bàn ${escapeHtml(table)}: ${money(subtotal)} ▴</strong>
         <small>${escapeHtml(warnText)}</small>
       </div>
-    </div>
+    </button>
     <a class="button primary" href="diner-table-order.html">Xem giỏ &amp; Gửi đơn →</a>
   `;
 }
@@ -340,6 +490,11 @@ function runTasteAI(form, nextCandidate = false) {
   const taste = String(fields.get('taste') || '');
   const avoid = String(fields.get('avoid') || '').trim();
   const signature = `${taste}|${avoid.toLowerCase()}`;
+
+  // Lưu khẩu vị & dị ứng cho lần quay lại tiếp theo
+  saveDinerProfile({ taste, avoid });
+  hydrateDinerProfileUI();
+  renderMenu();
 
   if (signature !== lastTasteSignature) {
     tasteCandidateIndex = 0;
@@ -411,10 +566,15 @@ function runTasteAI(form, nextCandidate = false) {
         </div>
       </article>
     `;
-  }, 350);
+  }, 320);
 }
 
-function handleAddDishWithTableCheck(menuId, qty = 1, note = '') {
+function handleAddDishWithTableCheck(menuId, qty = 1, note = '', restoreFocusSelector = '') {
+  const now = Date.now();
+  const prevTap = recentAddTimestamps.get(menuId) || 0;
+  if (now - prevTap < 250) return;
+  recentAddTimestamps.set(menuId, now);
+
   if (typeof isBrowseOnlyMode === 'function' && isBrowseOnlyMode() && typeof showTablePickerDialog === 'function') {
     showTablePickerDialog({
       onSelect: () => {
@@ -425,9 +585,18 @@ function handleAddDishWithTableCheck(menuId, qty = 1, note = '') {
     return;
   }
   if (typeof addToCart === 'function') {
-    addToCart(menuId, qty, note);
+    const ok = addToCart(menuId, qty, note);
     renderMenu();
     renderFloatingCartBar();
+    if (ok && typeof announceSR === 'function') {
+      const m = getStore('menuItems', appData.menuItems || []).find(x => x.id === menuId);
+      const totalForDish = typeof getCartItemCount === 'function' ? getCartItemCount(menuId) : qty;
+      announceSR(`Đã thêm ${m?.name || 'món'} vào giỏ, hiện có ${totalForDish} phần`);
+    }
+    if (restoreFocusSelector) {
+      const nextFocus = document.querySelector(restoreFocusSelector) || document.querySelector(`[data-step-dish="${menuId}"][data-delta="1"]`) || document.querySelector(`[data-add="${menuId}"]`);
+      nextFocus?.focus?.();
+    }
   }
 }
 
@@ -442,28 +611,52 @@ document.addEventListener('click', e => {
     return;
   }
 
+  if (b.dataset.dietToggle) {
+    const key = b.dataset.dietToggle;
+    menuFilters[key] = !menuFilters[key];
+    persistMenuFilters();
+    renderMenu();
+    return;
+  }
+
   if (b.dataset.allergen) {
     const avoidInput = document.querySelector('#taste-avoid');
     if (avoidInput) {
       const token = b.dataset.allergen;
       const parts = avoidInput.value.split(',').map(x => x.trim()).filter(Boolean);
-      const idx = parts.findIndex(x => x.toLowerCase() === token.toLowerCase());
+      const idx = parts.findIndex(x => normalizeMenuText(x) === normalizeMenuText(token));
       if (idx >= 0) {
         parts.splice(idx, 1);
-        b.classList.remove('active');
       } else {
         parts.push(token);
-        b.classList.add('active');
       }
       avoidInput.value = parts.join(', ');
+      const tasteSel = document.querySelector('#taste-select') || document.querySelector('#taste-form select[name="taste"]');
+      saveDinerProfile({ taste: tasteSel?.value || loadDinerProfile().taste, avoid: avoidInput.value });
+      hydrateDinerProfileUI();
+      renderMenu();
     }
+    return;
+  }
+
+  if (b.dataset.action === 'reset-taste-profile') {
+    saveDinerProfile({ taste: '', avoid: '' });
+    const tasteSel = document.querySelector('#taste-select');
+    const avoidInput = document.querySelector('#taste-avoid');
+    if (tasteSel) tasteSel.value = '';
+    if (avoidInput) avoidInput.value = '';
+    hydrateDinerProfileUI();
+    renderMenu();
+    toast('Đã đặt lại hồ sơ khẩu vị & dị ứng', 'info');
     return;
   }
 
   if (b.dataset.action === 'clear-taste-avoid') {
     const avoidInput = document.querySelector('#taste-avoid');
     if (avoidInput) avoidInput.value = '';
-    document.querySelectorAll('.allergen-chip.active').forEach(c => c.classList.remove('active'));
+    saveDinerProfile({ taste: loadDinerProfile().taste, avoid: '' });
+    hydrateDinerProfileUI();
+    renderMenu();
     const form = document.querySelector('#taste-form');
     if (form) runTasteAI(form, false);
     return;
@@ -478,7 +671,7 @@ document.addEventListener('click', e => {
   }
   if (b.dataset.add) {
     const menuId = b.dataset.add;
-    handleAddDishWithTableCheck(menuId, 1, '');
+    handleAddDishWithTableCheck(menuId, 1, '', `[data-step-dish="${menuId}"][data-delta="1"]`);
     return;
   }
   if (b.dataset.stepDish) {
@@ -488,6 +681,11 @@ document.addEventListener('click', e => {
       stepCartDish(dishId, delta);
       renderMenu();
       renderFloatingCartBar();
+      const count = typeof getCartItemCount === 'function' ? getCartItemCount(dishId) : 0;
+      const m = getStore('menuItems', appData.menuItems || []).find(x => x.id === dishId);
+      if (typeof announceSR === 'function') {
+        announceSR(count > 0 ? `${m?.name || 'Món'}: ${count} phần trong giỏ` : `Đã bỏ ${m?.name || 'món'} khỏi giỏ`);
+      }
       const refocus = document.querySelector(`[data-step-dish="${dishId}"][data-delta="${delta}"]`) || document.querySelector(`[data-add="${dishId}"]`);
       refocus?.focus?.();
     }
@@ -500,7 +698,7 @@ document.addEventListener('click', e => {
     return;
   }
   if (b.dataset.action === 'clear-filter') {
-    menuFilters = { q: '', category: 'Tất cả', sort: 'popular' };
+    menuFilters = { q: '', category: 'Tất cả', sort: 'popular', vegOnly: false, noSpicy: false, fastOnly: false, budgetOnly: false };
     persistMenuFilters();
     const searchInput = document.querySelector('#menu-search');
     const sortSelect = document.querySelector('#menu-sort');
@@ -552,9 +750,24 @@ const debouncedMenuSearch = typeof debounce === 'function'
       renderMenu();
     };
 
+const debouncedAvoidSave = typeof debounce === 'function'
+  ? debounce(value => {
+      saveDinerProfile({ taste: loadDinerProfile().taste, avoid: value });
+      hydrateDinerProfileUI();
+      renderMenu();
+    }, 300)
+  : value => {
+      saveDinerProfile({ taste: loadDinerProfile().taste, avoid: value });
+      hydrateDinerProfileUI();
+      renderMenu();
+    };
+
 document.addEventListener('input', e => {
   if (e.target.id === 'menu-search') {
     debouncedMenuSearch(e.target.value);
+  }
+  if (e.target.id === 'taste-avoid') {
+    debouncedAvoidSave(e.target.value);
   }
 });
 

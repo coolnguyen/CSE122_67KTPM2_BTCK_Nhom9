@@ -31,7 +31,7 @@
             <a href="diner-order-status.html">Theo dõi đơn</a>
             <a href="login.html">Khu vực nhân viên</a>
         </nav>
-        <a class="role-pill" href="login.html" aria-label="Đổi vai trò"><span class="pulse-dot"></span>Bàn A01</a>
+        <a class="role-pill" href="../index.html#qr-order" aria-label="Chọn bàn ngồi"><span class="pulse-dot"></span>Chọn bàn</a>
     </header>
 
     <main id="main-content" class="site-main">
@@ -53,7 +53,7 @@
             <label class="search-field">
                 <span class="sr-only">Tìm món</span>
                 <span aria-hidden="true">⌕</span>
-                <input id="menu-search" type="search" placeholder="Tìm món, nguyên liệu..." autocomplete="off">
+                <input id="menu-search" data-primary-search="1" type="search" placeholder="Tìm món, nguyên liệu... (nhấn /)" autocomplete="off">
             </label>
             <div class="chip-group" id="category-filter" role="group" aria-label="Lọc theo danh mục">
                 <button type="button" class="chip active" data-category="Tất cả" aria-pressed="true">Tất cả</button>
@@ -62,11 +62,22 @@
                 Sắp xếp
                 <select id="menu-sort">
                     <option value="popular">Phổ biến</option>
+                    <option value="rating">Đánh giá cao nhất</option>
                     <option value="price-low">Giá tăng dần</option>
+                    <option value="price-high">Giá giảm dần</option>
                     <option value="time">Nhanh nhất</option>
                 </select>
             </label>
         </section>
+
+        <div id="diet-filter-bar" class="diet-filter-bar" role="group" aria-label="Bộ lọc nhanh theo chế độ ăn & thời gian">
+            <button type="button" class="chip" data-diet-toggle="vegOnly" aria-pressed="false">🌱 Món chay</button>
+            <button type="button" class="chip" data-diet-toggle="noSpicy" aria-pressed="false">❄️ Không cay</button>
+            <button type="button" class="chip" data-diet-toggle="fastOnly" aria-pressed="false">⚡ Nhanh ≤10 phút</button>
+            <button type="button" class="chip" data-diet-toggle="budgetOnly" aria-pressed="false">💰 Dưới 100k</button>
+            <button type="button" class="link-button" id="btn-clear-diet-filters" data-action="clear-filter" hidden>✕ Xóa lọc</button>
+            <span id="active-allergen-pill" class="allergen-warning-pill" hidden></span>
+        </div>
 
         <div class="menu-layout">
             <section aria-labelledby="menu-heading">
@@ -92,7 +103,7 @@
                 <form id="taste-form">
                     <label>
                         Hôm nay bạn muốn vị gì?
-                        <select name="taste" required>
+                        <select id="taste-select" name="taste" required>
                             <option value="">Chọn khẩu vị</option>
                             <option value="Thanh nhẹ">Thanh nhẹ</option>
                             <option value="Đậm đà">Đậm đà</option>
@@ -101,17 +112,18 @@
                         </select>
                     </label>
                     <label>
-                        Thành phần muốn tránh (tùy chọn)
+                        Thành phần muốn tránh (tự động lưu cho lần sau)
                         <input id="taste-avoid" name="avoid" placeholder="Ví dụ: ớt, đậu phộng, hải sản..." autocomplete="off">
                     </label>
-                    <div class="allergen-chips" aria-label="Chọn nhanh thành phần muốn tránh">
-                        <button type="button" class="allergen-chip" data-allergen="đậu phộng">Đậu phộng</button>
-                        <button type="button" class="allergen-chip" data-allergen="hải sản">Hải sản</button>
-                        <button type="button" class="allergen-chip" data-allergen="cay">Cay / Ớt</button>
-                        <button type="button" class="allergen-chip" data-allergen="sữa">Sữa</button>
-                        <button type="button" class="allergen-chip" data-allergen="bò">Thịt bò</button>
+                    <div class="allergen-chips" role="group" aria-label="Chọn nhanh thành phần muốn tránh">
+                        <button type="button" class="allergen-chip" data-allergen="đậu phộng" aria-pressed="false">Đậu phộng</button>
+                        <button type="button" class="allergen-chip" data-allergen="hải sản" aria-pressed="false">Hải sản</button>
+                        <button type="button" class="allergen-chip" data-allergen="cay" aria-pressed="false">Cay / Ớt</button>
+                        <button type="button" class="allergen-chip" data-allergen="sữa" aria-pressed="false">Sữa</button>
+                        <button type="button" class="allergen-chip" data-allergen="bò" aria-pressed="false">Thịt bò</button>
                     </div>
                     <button class="button ai" type="submit">✦ Gợi ý cho tôi</button>
+                    <button type="button" class="link-button" id="btn-reset-taste-profile" data-action="reset-taste-profile" hidden style="margin-top:4px;font-size:.76rem;">Đặt lại hồ sơ khẩu vị</button>
                 </form>
                 <div id="taste-result" class="ai-result" aria-live="polite"></div>
             </aside>

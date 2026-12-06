@@ -113,19 +113,21 @@
                         <label class="compact-field" for="period-select">
                             <span>Giai đoạn</span>
                             <select id="period-select" aria-label="Chọn giai đoạn báo cáo">
-                                <option value="this-week">Tuần này</option>
+                                <option value="today">Hôm nay · Dữ liệu thực 100%</option>
+                                <option value="this-week">Tuần này (Lịch sử + Trực tiếp)</option>
                                 <option value="last-week">Tuần trước</option>
-                                <option value="this-month">Tháng này</option>
+                                <option value="this-month">Tháng này (Lịch sử + Trực tiếp)</option>
                             </select>
                         </label>
                     </div>
                     <!-- Khu vực vẽ biểu đồ cột tương quan -->
                     <div class="chart-scroll">
-                        <div id="sales-chart" class="chart" role="region" aria-label="Biểu đồ cột doanh thu theo ngày">
+                        <div id="sales-chart" class="chart" role="region" aria-label="Biểu đồ cột doanh thu">
                             <!-- Render động qua JavaScript -->
                         </div>
                     </div>
                     <p id="revenue-breakdown-note" class="revenue-breakdown-note" aria-live="polite"></p>
+                    <div id="payment-method-breakdown" class="payment-method-breakdown" aria-live="polite"></div>
                 </section>
 
                 <!-- ========================================================== -->
@@ -135,7 +137,7 @@
                 <section class="surface">
                     <div class="section-title compact">
                         <div>
-                            <p class="kicker">Món được gọi nhiều nhất</p>
+                            <p class="kicker" id="top-dishes-scope">Món được gọi nhiều nhất</p>
                             <h2>Top món bán chạy</h2>
                         </div>
                     </div>

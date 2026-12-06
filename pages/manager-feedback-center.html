@@ -94,6 +94,25 @@
                         </div>
                     </div>
 
+                    <div class="feedback-triage-bar" role="region" aria-label="Lọc và phân loại phản hồi">
+                        <div id="feedback-triage-tabs" class="triage-tabs" role="tablist" aria-label="Nhóm ưu tiên phản hồi">
+                            <button type="button" class="triage-tab active" data-fb-tab="all" role="tab" aria-selected="true">Tất cả</button>
+                            <button type="button" class="triage-tab" data-fb-tab="unreplied" role="tab" aria-selected="false">Chưa trả lời</button>
+                            <button type="button" class="triage-tab" data-fb-tab="low" role="tab" aria-selected="false">≤ 3 sao cần xử lý</button>
+                            <button type="button" class="triage-tab" data-fb-tab="replied" role="tab" aria-selected="false">Đã phản hồi</button>
+                        </div>
+                        <div class="feedback-filter-row">
+                            <label class="feedback-search-field" for="feedback-search">
+                                <span class="sr-only">Tìm kiếm phản hồi</span>
+                                <span aria-hidden="true">⌕</span>
+                                <input id="feedback-search" type="search" data-primary-search="1" placeholder="Tìm theo bàn, nội dung, chủ đề..." autocomplete="off">
+                            </label>
+                            <select id="feedback-theme-filter" aria-label="Lọc theo chủ đề phản hồi">
+                                <option value="all">Tất cả chủ đề</option>
+                            </select>
+                        </div>
+                    </div>
+
                     <!-- ========================================================== -->
                     <!-- VÙNG 4: DANH SÁCH NHẬN XÉT CỦA KHÁCH HÀNG (FEEDBACK LIST)  -->
                     <!-- Chức năng: Đọc phản hồi bàn, số sao, chủ đề và gửi lời cảm ơn -->
@@ -128,6 +147,11 @@
                         <div class="form-field">
                             <label for="theme-goal">Mục tiêu phân tích</label>
                             <input id="theme-goal" name="goal" placeholder="Ví dụ: tìm vấn đề cần xử lý tuần này..." required aria-label="Mục tiêu phân tích AI">
+                        </div>
+                        <div class="ai-preset-chips" aria-label="Gợi ý phân tích nhanh 1 chạm">
+                            <button type="button" class="chip-btn" data-ai-preset="Tìm vấn đề thời gian chờ giờ cao điểm">⚡ Giờ cao điểm</button>
+                            <button type="button" class="chip-btn" data-ai-preset="Tìm món ăn cần cải thiện hương vị và độ cay">🍜 Hương vị món</button>
+                            <button type="button" class="chip-btn" data-ai-preset="Đánh giá thái độ phục vụ của nhân viên sảnh">🙋 Thái độ phục vụ</button>
                         </div>
                         <button class="button ai" id="btn-run-ai" type="submit">✦ Phân tích chủ đề</button>
                     </form>

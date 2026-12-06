@@ -55,7 +55,8 @@
                 <p>Theo dõi chỗ ngồi theo khu vực, xem mã QR và quản lý phiên bàn an toàn.</p>
             </div>
             <div class="head-actions">
-                <button type="button" class="button primary" data-open="table-dialog">+ Thêm bàn</button>
+                <button type="button" class="button quiet" id="btn-batch-clean" hidden>✓ Dọn xong tất cả</button>
+                <button type="button" class="button primary" data-open="table-dialog" id="btn-open-add-table">+ Thêm bàn</button>
             </div>
         </header>
 
@@ -65,6 +66,8 @@
             <div><span>Đang dùng</span><strong id="tables-occupied-count">0</strong></div>
             <div><span>Cần dọn</span><strong class="warm" id="tables-cleaning-count">0</strong></div>
         </section>
+
+        <section id="service-calls-banner" class="service-calls-banner" hidden aria-live="polite" aria-label="Yêu cầu hỗ trợ từ khách tại bàn"></section>
 
         <section class="floor-plan">
             <div class="section-title compact">
@@ -79,6 +82,26 @@
                     <span><i class="cleaning"></i>Đang dọn</span>
                 </div>
             </div>
+            <div class="floor-toolbar" role="search" aria-label="Lọc sơ đồ bàn">
+                <label class="floor-search-field" for="table-search">
+                    <span class="sr-only">Tìm mã bàn hoặc khu vực</span>
+                    <span aria-hidden="true">⌕</span>
+                    <input id="table-search" type="search" data-primary-search="1" placeholder="Tìm mã bàn, khu vực (VD: A01, Vườn)..." autocomplete="off">
+                </label>
+                <div id="table-zone-chips" class="zone-chips" role="group" aria-label="Lọc theo khu vực"></div>
+                <label class="floor-status-field" for="table-status-filter">
+                    <span>Trạng thái</span>
+                    <select id="table-status-filter" aria-label="Lọc theo trạng thái bàn">
+                        <option value="all">Tất cả</option>
+                        <option value="available">Sẵn sàng</option>
+                        <option value="occupied">Đang dùng</option>
+                        <option value="pending">Chờ thanh toán</option>
+                        <option value="reserved">Đã đặt</option>
+                        <option value="cleaning">Đang dọn</option>
+                    </select>
+                </label>
+            </div>
+            <p id="table-filter-count" class="table-filter-count" aria-live="polite"></p>
             <div id="admin-table-grid" class="admin-table-grid">
                 <!-- Danh sách các ô bàn trên sơ đồ -->
             </div>
@@ -90,6 +113,7 @@
                 <button type="button" class="icon-button" data-close="table-dialog" aria-label="Đóng">×</button>
             </div>
             <form id="add-table-form" class="dialog-body" novalidate>
+                <input type="hidden" id="edit-table-orig-id" name="origId" value="">
                 <div id="table-dialog-error" class="modal-inline-error" hidden role="alert"></div>
                 <div class="form-grid">
                     <label>
@@ -103,7 +127,7 @@
                 </div>
                 <label>
                     Khu vực
-                    <select name="zone">
+                    <select id="new-table-zone" name="zone">
                         <option>Cửa sổ</option>
                         <option>Vườn</option>
                         <option>Riêng</option>
@@ -112,7 +136,7 @@
                 </label>
                 <div class="dialog-actions">
                     <button type="button" class="button quiet" data-close="table-dialog">Hủy</button>
-                    <button class="button primary" type="submit">Tạo bàn</button>
+                    <button class="button primary" id="btn-submit-table" type="submit">Tạo bàn</button>
                 </div>
             </form>
         </dialog>

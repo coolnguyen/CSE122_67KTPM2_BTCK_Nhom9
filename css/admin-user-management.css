@@ -37,7 +37,14 @@
 }
 
 .search-field input:focus {
-  outline: none;
+  outline: 2px solid transparent;
+}
+
+.row-action-group {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
 }
 
 .compact-field {

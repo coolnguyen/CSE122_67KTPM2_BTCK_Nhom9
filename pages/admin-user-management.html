@@ -68,7 +68,8 @@
                     <p>Tạo tài khoản, gán vai trò và kiểm soát quyền truy cập hệ thống.</p>
                 </div>
                 <div class="head-actions">
-                    <button class="button primary" data-open="user-dialog" type="button" aria-haspopup="dialog">+ Thêm nhân viên</button>
+                    <button class="button quiet" id="btn-export-users-csv" type="button">⬇ Xuất CSV</button>
+                    <button class="button primary" id="btn-open-add-user" data-open="user-dialog" type="button" aria-haspopup="dialog">+ Thêm nhân viên</button>
                 </div>
             </header>
 
@@ -82,7 +83,7 @@
                     <label class="search-field" for="user-search">
                         <span class="sr-only">Tìm kiếm nhân viên</span>
                         <span aria-hidden="true">⌕</span>
-                        <input id="user-search" type="search" placeholder="Tìm tên hoặc email..." aria-label="Tìm kiếm theo tên hoặc email">
+                        <input id="user-search" type="search" data-primary-search="1" placeholder="Tìm tên hoặc email..." aria-label="Tìm kiếm theo tên hoặc email">
                     </label>
                     <label class="compact-field" for="user-role-filter">
                         <span>Vai trò</span>
@@ -128,6 +129,7 @@
                     <button class="icon-button" data-close="user-dialog" type="button" aria-label="Đóng hộp thoại">×</button>
                 </div>
                 <form id="add-user-form" class="dialog-body" novalidate>
+                    <input type="hidden" id="edit-user-id" name="editId" value="">
                     <!-- Trường Họ và tên -->
                     <div class="form-field">
                         <label for="add-user-name">Họ và tên <span class="required" aria-hidden="true">*</span></label>

@@ -387,14 +387,14 @@ async function requestPayment(method, tableOverride = '') {
     throw new Error('Phiên bàn hiện tại chưa có đơn hàng nào để thanh toán');
   }
 
-  const totalAmount = tableOrders.reduce((sum, o) => {
-    if (typeof calculateOrderTotal === 'function') return sum + calculateOrderTotal(o);
-    const orderTotal = Number(o.total) || o.items.reduce((s, x) => {
-      const m = (appData?.menuItems || []).find(i => i.id === x.menuId);
-      return s + (Number(x.unitPrice || m?.price || 0) * Number(x.qty || 1));
-    }, 0);
-    return sum + orderTotal;
-  }, 0);
+  const totals = typeof calculateSessionTotals === 'function'
+    ? calculateSessionTotals(tableOrders)
+    : (() => {
+        const sub = tableOrders.reduce((sum, o) => sum + (Number(o.subtotal) || 0), 0);
+        const fee = Math.round(sub * 0.05);
+        return { subtotal: sub, serviceFee: fee, vatAmount: 0, discount: 0, grandTotal: sub + fee };
+      })();
+  const totalAmount = totals.grandTotal;
 
   if (totalAmount <= 0) {
     throw new Error('Tổng tiền thanh toán phải lớn hơn 0 ₫');
@@ -421,6 +421,9 @@ async function requestPayment(method, tableOverride = '') {
   let payment = payments.find(p => p.table_code === tableCode && p.status === 'pending');
   if (payment) {
     payment.dining_session_id = session.id;
+    payment.subtotal = totals.subtotal;
+    payment.service_fee = totals.serviceFee;
+    payment.vat_amount = totals.vatAmount;
     payment.amount = totalAmount;
     payment.method = method;
     payment.orderIds = sessionOrderIds;
@@ -432,6 +435,10 @@ async function requestPayment(method, tableOverride = '') {
       table_code: tableCode,
       reference: `HD-${tableCode}-${Math.floor(100 + Math.random() * 900)}`,
       method,
+      subtotal: totals.subtotal,
+      service_fee: totals.serviceFee,
+      vat_amount: totals.vatAmount,
+      discount: 0,
       amount: totalAmount,
       orderIds: sessionOrderIds,
       status: 'pending',
@@ -450,6 +457,53 @@ async function requestPayment(method, tableOverride = '') {
   return payment;
 }
 
+async function createManualTablePayment(tableCode, method = 'cash', options = {}) {
+  const canCheckout = typeof hasStaffSession === 'function'
+    ? hasStaffSession(['service', 'manager', 'admin'])
+    : Boolean(typeof getAuthSession === 'function' && ['service', 'manager', 'admin'].includes(getAuthSession()?.staff?.role));
+  if (!canCheckout) {
+    throw new Error('Chỉ nhân viên Phục vụ, Quản lý hoặc Quản trị mới có quyền khởi tạo thanh toán tại quầy');
+  }
+  const code = String(tableCode || '').trim().toUpperCase();
+  if (!code) throw new Error('Vui lòng chọn mã bàn cần thu tiền');
+  if (!['cash', 'card', 'bank_transfer'].includes(method)) {
+    throw new Error('Phương thức thanh toán không hợp lệ');
+  }
+  const payments = typeof getStore === 'function' ? getStore('payments', appData?.payments || []) : [];
+  if (payments.some(p => String(p.table_code || '').toUpperCase() === code && p.status === 'pending')) {
+    throw new Error(`Bàn ${code} đã có yêu cầu thanh toán đang chờ xử lý`);
+  }
+
+  const payment = await requestPayment(method, code);
+  const auth = typeof getAuthSession === 'function' ? getAuthSession() : null;
+  const freshPayments = typeof getStore === 'function' ? getStore('payments', appData?.payments || []) : [];
+  const stored = freshPayments.find(p => p.id === payment.id);
+  if (stored) {
+    stored.initiated_by = auth?.staff?.name || auth?.staff?.email || 'Nhân viên';
+    stored.initiated_by_id = auth?.staff?.id || null;
+    if (Number(options.discount) > 0 && typeof calculateSessionTotals === 'function') {
+      const orders = typeof getSessionOrders === 'function' ? getSessionOrders(code).filter(o => o.status !== 'cancelled') : [];
+      const recalc = calculateSessionTotals(orders, null, Number(options.discount));
+      stored.discount = recalc.discount;
+      stored.service_fee = recalc.serviceFee;
+      stored.vat_amount = recalc.vatAmount;
+      stored.amount = recalc.grandTotal;
+    }
+    if (typeof setStore === 'function') {
+      setStore('payments', freshPayments, false, { tableCode: code });
+      if (typeof appData !== 'undefined') appData.payments = freshPayments;
+    }
+    if (options.confirmNow) {
+      await confirmPaymentRemote(stored.id, options);
+      const updatedList = getStore('payments', appData?.payments || []);
+      return updatedList.find(p => p.id === stored.id) || stored;
+    }
+    return stored;
+  }
+  return payment;
+}
+window.createManualTablePayment = createManualTablePayment;
+
 function recalculatePendingPayment(tableCode) {
   const code = String(tableCode || '').trim().toUpperCase();
   if (!code || typeof getStore !== 'function' || typeof setStore !== 'function') return null;
@@ -461,17 +515,14 @@ function recalculatePendingPayment(tableCode) {
   const sessionOrders = (typeof getSessionOrders === 'function' ? getSessionOrders(code) : getStore('orders', []).filter(o => o.table === code && !o.archivedSession))
     .filter(o => o.status !== 'cancelled');
 
-  const newSubtotal = sessionOrders.reduce((sum, o) => {
-    const items = Array.isArray(o.items) ? o.items : [];
-    const menuItems = getStore('menuItems', appData?.menuItems || []);
-    return sum + items.reduce((s, x) => {
-      const m = menuItems.find(i => i.id === x.menuId);
-      return s + (Number(x.unitPrice || m?.price || 0) * Math.max(1, Number(x.qty) || 1));
-    }, 0);
-  }, 0);
-  const newTotal = newSubtotal > 0 ? newSubtotal + Math.round(newSubtotal * 0.05) : 0;
+  const totals = typeof calculateSessionTotals === 'function'
+    ? calculateSessionTotals(sessionOrders, null, Number(pending.discount || 0))
+    : (() => {
+        const sub = sessionOrders.reduce((sum, o) => sum + (Number(o.subtotal) || 0), 0);
+        return { subtotal: sub, serviceFee: Math.round(sub * 0.05), vatAmount: 0, discount: 0, grandTotal: sub + Math.round(sub * 0.05) };
+      })();
 
-  if (!sessionOrders.length || newTotal <= 0) {
+  if (!sessionOrders.length || totals.grandTotal <= 0) {
     pending.status = 'cancelled';
     pending.amount = 0;
     pending.orderIds = [];
@@ -482,7 +533,10 @@ function recalculatePendingPayment(tableCode) {
     return pending;
   }
 
-  pending.amount = newTotal;
+  pending.subtotal = totals.subtotal;
+  pending.service_fee = totals.serviceFee;
+  pending.vat_amount = totals.vatAmount;
+  pending.amount = totals.grandTotal;
   pending.orderIds = sessionOrders.map(o => o.id);
   setStore('payments', payments, false, { tableCode: code });
   setStore('payment', pending, true);
@@ -656,7 +710,7 @@ async function createTableRemote(table) {
   }
 }
 
-async function confirmPaymentRemote(paymentId) {
+async function confirmPaymentRemote(paymentId, options = {}) {
   const auth = typeof getAuthSession === 'function' ? getAuthSession() : null;
 
   if (typeof getStore === 'function' && typeof setStore === 'function') {
@@ -684,6 +738,31 @@ async function confirmPaymentRemote(paymentId) {
 
     if (currentSession && !payment.dining_session_id) {
       payment.dining_session_id = currentSession.id;
+    }
+
+    if (options && ['cash', 'card', 'bank_transfer'].includes(options.method)) {
+      payment.method = options.method;
+    }
+    if (options && Number(options.discount) > 0 && typeof calculateSessionTotals === 'function') {
+      const targetOrders = tableCode && typeof getSessionOrders === 'function'
+        ? getSessionOrders(tableCode).filter(o => o.status !== 'cancelled')
+        : [];
+      if (targetOrders.length) {
+        const recalc = calculateSessionTotals(targetOrders, null, Number(options.discount));
+        payment.discount = recalc.discount;
+        payment.subtotal = recalc.subtotal;
+        payment.service_fee = recalc.serviceFee;
+        payment.vat_amount = recalc.vatAmount;
+        payment.amount = recalc.grandTotal;
+      } else {
+        const capped = Math.min(Number(payment.amount || 0), Math.max(0, Math.round(Number(options.discount))));
+        payment.discount = capped;
+        payment.amount = Math.max(0, Number(payment.amount || 0) - capped);
+      }
+    }
+    if (options && Number(options.cashTendered) > 0) {
+      payment.cash_tendered = Math.round(Number(options.cashTendered));
+      payment.cash_change = Math.max(0, payment.cash_tendered - Number(payment.amount || 0));
     }
 
     if (tableCode) {
@@ -865,3 +944,131 @@ async function setStaffStatusRemote(id, status) {
   const rows = await callRpc('set_staff_status', { p_staff_id: id, p_status: status }, auth.accessToken);
   return rows?.[0] || { id, status };
 }
+
+// ==========================================================================
+// SAO LƯU & KHÔI PHỤC TOÀN BỘ DỮ LIỆU NHÀ HÀNG (JSON BACKUP / ATOMIC RESTORE)
+// ==========================================================================
+
+function exportRestaurantBackup() {
+  const read = (key, fb) => (typeof getStore === 'function' ? getStore(key, fb) : fb);
+  return {
+    schemaVersion: 3,
+    app: 'MenuMind',
+    exportedAt: new Date().toISOString(),
+    data: {
+      menuItems: JSON.parse(JSON.stringify(read('menuItems', appData?.menuItems || []))),
+      orders: JSON.parse(JSON.stringify(read('orders', appData?.orders || []))),
+      tables: JSON.parse(JSON.stringify(read('tables', appData?.tables || []))),
+      feedback: JSON.parse(JSON.stringify(read('feedback', appData?.feedback || []))),
+      staff: JSON.parse(JSON.stringify(read('staff', appData?.staff || []))),
+      payments: JSON.parse(JSON.stringify(read('payments', appData?.payments || []))),
+      sessions: JSON.parse(JSON.stringify(getLocalSessions())),
+      settings: JSON.parse(JSON.stringify(read('settings', null) || {})),
+      aiDecisionsLog: JSON.parse(JSON.stringify(read('aiDecisionsLog', [])))
+    }
+  };
+}
+
+function validateBackupPayload(raw) {
+  let parsed = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new Error('Tệp sao lưu không phải JSON hợp lệ');
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || parsed.app !== 'MenuMind' || !parsed.data || typeof parsed.data !== 'object') {
+    throw new Error('Tệp không đúng định dạng bản sao lưu MenuMind');
+  }
+  const requiredArrays = ['menuItems', 'orders', 'tables', 'feedback', 'staff', 'payments'];
+  for (const key of requiredArrays) {
+    if (!Array.isArray(parsed.data[key])) {
+      throw new Error(`Bản sao lưu thiếu danh sách bắt buộc: ${key}`);
+    }
+  }
+  const hasActiveAdmin = parsed.data.staff.some(u => u && u.role === 'admin' && (u.status || 'active') === 'active');
+  if (!hasActiveAdmin) {
+    throw new Error('Bản sao lưu phải có ít nhất 1 tài khoản Quản trị viên (admin) đang hoạt động');
+  }
+  return parsed;
+}
+
+function importRestaurantBackup(rawPayload) {
+  const backup = validateBackupPayload(rawPayload);
+  const d = backup.data;
+  const keys = ['menuItems', 'orders', 'tables', 'feedback', 'staff', 'payments', 'sessions', 'settings', 'aiDecisionsLog'];
+
+  // Chụp ảnh dữ liệu hiện có để hoàn tác nguyên tử nếu setStore thất bại (vd: QuotaExceeded)
+  const snapshot = {};
+  keys.forEach(k => {
+    try {
+      snapshot[k] = localStorage.getItem(`menumind:${k}`);
+    } catch {
+      snapshot[k] = null;
+    }
+  });
+
+  const rollback = () => {
+    keys.forEach(k => {
+      try {
+        if (snapshot[k] === null) localStorage.removeItem(`menumind:${k}`);
+        else localStorage.setItem(`menumind:${k}`, snapshot[k]);
+      } catch {}
+    });
+    if (typeof refreshAppDataFromStorage === 'function') refreshAppDataFromStorage();
+    if (typeof applySystemSettingsToDOM === 'function') applySystemSettingsToDOM();
+  };
+
+  try {
+    const writes = [
+      ['menuItems', d.menuItems],
+      ['orders', d.orders],
+      ['tables', d.tables],
+      ['feedback', d.feedback],
+      ['staff', d.staff],
+      ['payments', d.payments],
+      ['sessions', d.sessions && typeof d.sessions === 'object' ? d.sessions : {}],
+      ['settings', d.settings && typeof d.settings === 'object' ? d.settings : {}],
+      ['aiDecisionsLog', Array.isArray(d.aiDecisionsLog) ? d.aiDecisionsLog : []]
+    ];
+    for (const [k, val] of writes) {
+      if (typeof setStore === 'function') {
+        const ok = setStore(k, val, true);
+        if (!ok) {
+          rollback();
+          throw new Error(`Không thể khôi phục mục "${k}" (bộ nhớ trình duyệt có thể đã đầy)`);
+        }
+      } else {
+        localStorage.setItem(`menumind:${k}`, JSON.stringify(val));
+      }
+    }
+    localStorage.setItem('menumind:seeded', '1');
+    if (typeof refreshAppDataFromStorage === 'function') refreshAppDataFromStorage();
+    if (typeof applySystemSettingsToDOM === 'function') applySystemSettingsToDOM();
+    if (typeof updateCartCount === 'function') updateCartCount();
+    if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
+    if (typeof realtimeChannel !== 'undefined' && realtimeChannel) {
+      realtimeChannel.postMessage({ type: 'store:update', key: 'all', timestamp: Date.now(), sourcePage: typeof PAGE !== 'undefined' ? PAGE : 'admin-settings' });
+    }
+    return {
+      ok: true,
+      counts: {
+        menuItems: d.menuItems.length,
+        orders: d.orders.length,
+        tables: d.tables.length,
+        feedback: d.feedback.length,
+        staff: d.staff.length,
+        payments: d.payments.length
+      }
+    };
+  } catch (err) {
+    rollback();
+    throw err;
+  }
+}
+
+window.exportRestaurantBackup = exportRestaurantBackup;
+window.validateBackupPayload = validateBackupPayload;
+window.importRestaurantBackup = importRestaurantBackup;
+

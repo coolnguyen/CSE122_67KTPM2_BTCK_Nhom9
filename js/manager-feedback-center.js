@@ -15,7 +15,31 @@ const DEFAULT_FEEDBACK = [
   { id: 'f07', table: 'B03', rating: 3, text: 'Giờ cao điểm phục vụ lên món hơi chậm, mong quán cải thiện tốc độ ra món.', theme: 'Thời gian chờ', status: 'new' }
 ];
 
+const FB_FILTER_KEY = 'menumind:fbFilters';
+let fbFiltersRestored = false;
 let themeAiTimer = null;
+
+function loadFbFilters() {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(FB_FILTER_KEY) || 'null');
+    if (raw && typeof raw === 'object') {
+      return {
+        tab: ['all', 'unreplied', 'low', 'replied'].includes(raw.tab) ? raw.tab : 'all',
+        query: String(raw.query || ''),
+        theme: String(raw.theme || 'all')
+      };
+    }
+  } catch {}
+  return { tab: 'all', query: '', theme: 'all' };
+}
+
+function saveFbFilters(state) {
+  try {
+    sessionStorage.setItem(FB_FILTER_KEY, JSON.stringify(state));
+  } catch {}
+}
+
+let fbFilterState = loadFbFilters();
 
 function getFeedbackList() {
   const feedback = getStore('feedback', null);
@@ -29,6 +53,59 @@ function getFeedbackList() {
   return initial;
 }
 
+function sortFeedbackUrgentFirst(list) {
+  return [...list].sort((a, b) => {
+    const aReplied = a.status === 'replied' || Boolean(a.reply);
+    const bReplied = b.status === 'replied' || Boolean(b.reply);
+    const aUrgent = !aReplied && Number(a.rating || 5) <= 3;
+    const bUrgent = !bReplied && Number(b.rating || 5) <= 3;
+    if (aUrgent !== bUrgent) return Number(bUrgent) - Number(aUrgent);
+    if (aReplied !== bReplied) return Number(aReplied) - Number(bReplied);
+    if (!aReplied && Number(a.rating || 5) !== Number(b.rating || 5)) {
+      return Number(a.rating || 5) - Number(b.rating || 5);
+    }
+    return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+  });
+}
+
+function syncFeedbackFilterControls(feedback) {
+  if (!fbFiltersRestored) {
+    fbFiltersRestored = true;
+    const searchEl = document.querySelector('#feedback-search');
+    if (searchEl) searchEl.value = fbFilterState.query;
+  }
+
+  const themeSelect = document.querySelector('#feedback-theme-filter');
+  if (themeSelect) {
+    const themes = [...new Set(feedback.map(f => f.theme || 'Chưa phân loại'))];
+    if (fbFilterState.theme !== 'all' && !themes.includes(fbFilterState.theme)) {
+      fbFilterState.theme = 'all';
+      saveFbFilters(fbFilterState);
+    }
+    themeSelect.innerHTML = `<option value="all">Tất cả chủ đề (${themes.length})</option>` +
+      themes.map(t => `<option value="${escapeHtml(t)}" ${fbFilterState.theme === t ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('');
+  }
+
+  const unrepliedCount = feedback.filter(f => f.status !== 'replied' && !f.reply).length;
+  const lowCount = feedback.filter(f => Number(f.rating || 5) <= 3).length;
+  const repliedCount = feedback.filter(f => f.status === 'replied' || Boolean(f.reply)).length;
+
+  const labels = {
+    all: `Tất cả (${feedback.length})`,
+    unreplied: `Chưa trả lời (${unrepliedCount})`,
+    low: `≤ 3 sao (${lowCount})`,
+    replied: `Đã phản hồi (${repliedCount})`
+  };
+
+  document.querySelectorAll('[data-fb-tab]').forEach(btn => {
+    const tab = btn.dataset.fbTab;
+    const isActive = fbFilterState.tab === tab;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    if (labels[tab]) btn.textContent = labels[tab];
+  });
+}
+
 function feedbackPage() {
   const feedback = getFeedbackList();
   const ratings = feedback.map(item => Number(item.rating)).filter(value => value >= 1 && value <= 5);
@@ -36,10 +113,25 @@ function feedbackPage() {
   const positive = ratings.length ? Math.round(ratings.filter(value => value >= 4).length * 100 / ratings.length) : 0;
   const needsImprovement = ratings.length ? 100 - positive : 0;
 
-  const items = feedback.length
-    ? feedback.map(item => {
+  syncFeedbackFilterControls(feedback);
+
+  const filtered = sortFeedbackUrgentFirst(feedback).filter(item => {
+    const hasReplied = item.status === 'replied' || Boolean(item.reply);
+    if (fbFilterState.tab === 'unreplied' && hasReplied) return false;
+    if (fbFilterState.tab === 'replied' && !hasReplied) return false;
+    if (fbFilterState.tab === 'low' && Number(item.rating || 5) > 3) return false;
+    if (fbFilterState.theme !== 'all' && (item.theme || 'Chưa phân loại') !== fbFilterState.theme) return false;
+    const searchable = `Bàn ${item.table || ''} ${item.text || ''} ${item.theme || ''} ${item.reply || ''}`;
+    return typeof matchesSearchText === 'function'
+      ? matchesSearchText(searchable, fbFilterState.query)
+      : (!fbFilterState.query || searchable.toLowerCase().includes(fbFilterState.query.toLowerCase()));
+  });
+
+  const items = filtered.length
+    ? filtered.map(item => {
       const rating = Math.max(1, Math.min(5, Number(item.rating) || 1));
       const hasReplied = item.status === 'replied' || Boolean(item.reply);
+      const isUrgent = !hasReplied && rating <= 3;
       const replyContent = item.reply || (hasReplied ? 'MenuMind xin chân thành cảm ơn quý khách đã gửi nhận xét đánh giá cho nhà hàng!' : '');
 
       const replyHtml = hasReplied ? `
@@ -53,10 +145,10 @@ function feedbackPage() {
       ` : '';
 
       return `
-        <article class="feedback-item">
+        <article class="feedback-item ${isUrgent ? 'urgent' : ''}">
           <header>
             <div>
-              <strong>Bàn ${escapeHtml(item.table || '—')}</strong>
+              <strong>Bàn ${escapeHtml(item.table || '—')}${isUrgent ? ' <em class="urgent-pill">Ưu tiên xử lý</em>' : ''}</strong>
               <span aria-label="${rating} trên 5 sao">${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}</span>
             </div>
             ${badge(item.status || 'new')}
@@ -72,7 +164,12 @@ function feedbackPage() {
         </article>
       `;
     }).join('')
-    : emptyState('Chưa có phản hồi', 'Đánh giá của khách sau khi dùng bữa sẽ xuất hiện tại đây.');
+    : `<div class="feedback-empty-box">
+         ${emptyState('Không có phản hồi nào khớp bộ lọc', 'Thử chuyển tab ưu tiên hoặc xóa từ khóa tìm kiếm để xem toàn bộ nhận xét.')}
+         ${(fbFilterState.tab !== 'all' || fbFilterState.query || fbFilterState.theme !== 'all')
+           ? '<button type="button" class="button quiet small" id="btn-reset-fb-filters">Xem tất cả phản hồi</button>'
+           : ''}
+       </div>`;
 
   const avgRating = document.querySelector('#avg-rating');
   const avgStars = document.querySelector('#avg-stars');
@@ -104,11 +201,17 @@ function renderSavedInsightsLog() {
   }
   container.innerHTML = `
     <h3>Insight đã lưu gần đây (${log.length})</h3>
-    ${log.slice(0, 3).map(entry => `
+    ${log.slice(0, 5).map(entry => `
       <div class="saved-insight-item">
         <strong>${escapeHtml(entry.goal || 'Phân tích chủ đề')}</strong>
         <span>${escapeHtml(entry.proposal || '')}</span>
-        <small>${entry.savedAt ? new Date(entry.savedAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : ''}</small>
+        <div class="saved-insight-foot">
+          <small>${entry.savedAt ? new Date(entry.savedAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : ''}</small>
+          <div class="saved-insight-actions">
+            <button type="button" class="link-button" data-copy-insight="${escapeHtml(entry.id || '')}">Chép</button>
+            <button type="button" class="link-button danger-text" data-delete-insight="${escapeHtml(entry.id || '')}">Xóa</button>
+          </div>
+        </div>
       </div>
     `).join('')}
   `;
@@ -145,7 +248,7 @@ function runThemeAI(form) {
     el.innerHTML = `
       <div class="ai-warning" role="alert">
         <strong>Mục tiêu phân tích cần cụ thể hơn (tối thiểu 10 ký tự)</strong>
-        <p>Bạn có thể chọn nhanh một gợi ý dưới đây để AI phân tích ngay:</p>
+        <p>Chọn nhanh một gợi ý dưới đây để AI phân tích ngay lập tức:</p>
         <div class="prompt-chips">
           <button type="button" data-prompt="Tìm vấn đề phục vụ giờ cao điểm">Vấn đề phục vụ</button>
           <button type="button" data-prompt="Tìm món ăn cần cải thiện hương vị">Món cần cải thiện</button>
@@ -183,9 +286,9 @@ function runThemeAI(form) {
     const topIssue = topThemes[0]?.name || 'Thời gian chờ';
 
     let proposalText = 'Ưu tiên tăng cường 1 nhân sự phụ bếp khung giờ cao điểm 18:30–20:00 và rà soát tốc độ phục vụ khu vực bàn vườn.';
-    if (topIssue.includes('Hương vị') || goal.toLowerCase().includes('món')) {
+    if (topIssue.includes('Hương vị') || goal.toLowerCase().includes('món') || goal.toLowerCase().includes('hương vị')) {
       proposalText = 'Giữ chuẩn công thức món Cá hồi áp chảo & Salad vườn đang được khen nhiều, đồng thời thêm tùy chọn giảm cay cho trẻ nhỏ.';
-    } else if (topIssue.includes('Thái độ') || goal.toLowerCase().includes('nhân viên')) {
+    } else if (topIssue.includes('Thái độ') || goal.toLowerCase().includes('nhân viên') || goal.toLowerCase().includes('thái độ')) {
       proposalText = 'Phân công cố định 1 nhân viên trực khu vực Sân vườn để chủ động châm nước lọc và hỗ trợ khách không cần nhắc lại.';
     }
 
@@ -216,7 +319,18 @@ function runThemeAI(form) {
   }, 450);
 }
 
+const debouncedFbSearch = typeof debounce === 'function'
+  ? debounce(() => {
+      fbFilterState.query = (document.querySelector('#feedback-search')?.value || '').trim();
+      saveFbFilters(fbFilterState);
+      feedbackPage();
+    }, 180)
+  : () => feedbackPage();
+
 document.addEventListener('input', e => {
+  if (e.target.id === 'feedback-search') {
+    debouncedFbSearch();
+  }
   if (e.target.id === 'reply-message') {
     e.target.removeAttribute('aria-invalid');
     const err = document.querySelector('#reply-inline-error');
@@ -228,16 +342,83 @@ document.addEventListener('input', e => {
   }
 });
 
-document.addEventListener('click', e => {
+document.addEventListener('change', e => {
+  if (e.target.id === 'feedback-theme-filter') {
+    fbFilterState.theme = e.target.value;
+    saveFbFilters(fbFilterState);
+    feedbackPage();
+  }
+});
+
+document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
 
-  if (b.dataset.prompt) {
+  if (b.dataset.fbTab) {
+    fbFilterState.tab = b.dataset.fbTab;
+    saveFbFilters(fbFilterState);
+    feedbackPage();
+    return;
+  }
+
+  if (b.id === 'btn-reset-fb-filters') {
+    fbFilterState = { tab: 'all', query: '', theme: 'all' };
+    saveFbFilters(fbFilterState);
+    const searchEl = document.querySelector('#feedback-search');
+    if (searchEl) searchEl.value = '';
+    feedbackPage();
+    toast('Đã hiển thị lại toàn bộ phản hồi');
+    return;
+  }
+
+  if (b.dataset.prompt || b.dataset.aiPreset) {
+    const presetText = b.dataset.aiPreset || b.dataset.prompt;
+    const form = document.querySelector('#theme-form');
     const input = document.querySelector('#theme-form input[name="goal"]');
     if (input) {
-      input.value = b.dataset.prompt;
-      input.focus();
+      input.value = presetText;
     }
+    if (form) runThemeAI(form);
+    return;
+  }
+
+  if (b.dataset.copyInsight) {
+    const log = getStore('aiDecisionsLog', []);
+    const item = Array.isArray(log) ? log.find(x => x.id === b.dataset.copyInsight) : null;
+    if (item) {
+      const text = `[${item.goal}] ${item.proposal}`;
+      try {
+        await navigator.clipboard?.writeText?.(text);
+        toast('Đã sao chép insight vào bộ nhớ tạm');
+      } catch {
+        toast('Không thể truy cập bộ nhớ tạm trình duyệt', 'info');
+      }
+    }
+    return;
+  }
+
+  if (b.dataset.deleteInsight) {
+    const log = getStore('aiDecisionsLog', []);
+    if (!Array.isArray(log)) return;
+    const idx = log.findIndex(x => x.id === b.dataset.deleteInsight);
+    if (idx === -1) return;
+    const removed = log.splice(idx, 1)[0];
+    setStore('aiDecisionsLog', log, true);
+    renderSavedInsightsLog();
+    toast('Đã xóa insight đã lưu', {
+      tone: 'info',
+      actionLabel: 'Hoàn tác',
+      onAction: () => {
+        const cur = getStore('aiDecisionsLog', []);
+        if (Array.isArray(cur)) {
+          cur.splice(Math.min(idx, cur.length), 0, removed);
+          setStore('aiDecisionsLog', cur, true);
+          renderSavedInsightsLog();
+          toast('Đã khôi phục insight');
+        }
+      }
+    });
+    return;
   }
 
   if (b.dataset.replyTemplate) {
@@ -324,6 +505,7 @@ document.addEventListener('click', e => {
       const savedDraft = typeof draftStore !== 'undefined' ? draftStore.get(`reply-draft:${item.id}`, '') : '';
       messageInput.value = savedDraft || item.reply || '';
       openDialogSafe(dialog);
+      messageInput.focus?.();
     }
   }
 });
@@ -371,4 +553,11 @@ document.addEventListener('submit', e => {
   }
 });
 
+if (typeof registerPageShortcuts === 'function') {
+  registerPageShortcuts([
+    { keys: '/', desc: 'Tìm nhanh phản hồi theo bàn hoặc nội dung' }
+  ]);
+}
+
 bootPage(feedbackPage);
+

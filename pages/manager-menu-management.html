@@ -63,7 +63,7 @@
                     <label class="search-field" for="manager-menu-search">
                         <span class="sr-only">Tìm kiếm món ăn</span>
                         <span aria-hidden="true">⌕</span>
-                        <input id="manager-menu-search" type="search" placeholder="Tìm theo tên hoặc danh mục..." aria-label="Tìm kiếm theo tên hoặc danh mục món ăn">
+                        <input id="manager-menu-search" type="search" data-primary-search="1" placeholder="Tìm theo tên, thẻ hoặc danh mục..." aria-label="Tìm kiếm theo tên hoặc danh mục món ăn">
                     </label>
 
                     <label class="compact-field" for="manager-menu-category-filter">
@@ -87,10 +87,32 @@
                             <option value="hidden">Tạm ẩn</option>
                         </select>
                     </label>
+
+                    <label class="compact-field" for="manager-menu-sort">
+                        <span>Sắp xếp</span>
+                        <select id="manager-menu-sort" aria-label="Sắp xếp danh sách món ăn">
+                            <option value="default">Mặc định</option>
+                            <option value="orders-desc">Lượt gọi nhiều nhất</option>
+                            <option value="price-asc">Giá thấp → cao</option>
+                            <option value="price-desc">Giá cao → thấp</option>
+                            <option value="time-asc">Ra món nhanh nhất</option>
+                            <option value="name-asc">Tên A → Z</option>
+                        </select>
+                    </label>
                 </div>
 
                 <div class="table-meta">
                     <span id="menu-count-badge" class="result-count" aria-live="polite">Đang nạp thực đơn...</span>
+                </div>
+
+                <div id="menu-bulk-bar" class="bulk-action-bar" hidden role="region" aria-label="Thao tác hàng loạt thực đơn">
+                    <strong id="menu-bulk-count">Đã chọn 0 món</strong>
+                    <div class="bulk-action-buttons">
+                        <button type="button" class="button small primary" data-bulk-menu="enable">Mở bán</button>
+                        <button type="button" class="button small quiet" data-bulk-menu="disable">Tạm ẩn</button>
+                        <button type="button" class="button small quiet" data-bulk-menu="price">Điều chỉnh giá ±%</button>
+                        <button type="button" class="link-button" data-bulk-menu="clear">Bỏ chọn</button>
+                    </div>
                 </div>
 
                 <div id="manager-menu-table" class="responsive-table" aria-live="polite">
@@ -151,6 +173,11 @@
                         <input id="dish-vegetarian" name="vegetarian" type="checkbox">
                         <span>🌱 Món thuần chay (hiển thị nhãn Chay &amp; hỗ trợ lọc AI)</span>
                     </label>
+
+                    <div class="form-field">
+                        <label for="dish-tags">Thẻ gợi ý / Thành phần dị ứng (phân cách bằng dấu phẩy)</label>
+                        <input id="dish-tags" name="tags" type="text" maxlength="160" placeholder="Ví dụ: hải sản, không cay, ít tinh bột, đặc trưng">
+                    </div>
 
                     <div class="form-field dish-image-field">
                         <label for="dish-image">Ảnh món ăn</label>

@@ -29,10 +29,17 @@ function kitchenAlertsPage() {
 
   const title = document.querySelector('#alert-summary-title');
   const list = document.querySelector('#alert-list');
+  const batchHost = document.querySelector('#batch-alert-actions');
+  const unprioritizedLate = lateOrders.filter(o => !o.priority);
   if (title) {
     title.textContent = alertsOn
       ? `${lateOrders.length} đơn vượt ngưỡng (${threshold} phút)`
       : 'Cảnh báo trễ đang tạm tắt trong Cài đặt';
+  }
+  if (batchHost) {
+    batchHost.innerHTML = alertsOn && unprioritizedLate.length > 0
+      ? `<button type="button" class="button small primary" data-action="batch-prioritize-late">⚡ Ưu tiên tất cả đơn trễ (${unprioritizedLate.length})</button>`
+      : '';
   }
   if (list) {
     list.innerHTML = alertsOn
@@ -57,22 +64,28 @@ function renderAlerts(orders, threshold) {
     .sort((a, b) => b.liveWait - a.liveWait);
 
   return list.length
-    ? list.map(o => `
-        <article class="alert-row">
-          <div class="alert-time">
-            <strong>${o.liveWait}</strong>
-            <span>phút</span>
-          </div>
-          <div>
-            <h3><a href="kitchen-order-detail.html?id=${encodeURIComponent(o.id)}">Bàn ${escapeHtml(o.table)} · ${escapeHtml(o.id)}</a></h3>
-            <p>${(o.items || []).reduce((s, x) => s + Number(x.qty || 1), 0)} phần món · ${escapeHtml(o.note || 'Không có ghi chú')}</p>
-          </div>
-          ${badge(o.status)}
-          <button type="button" class="button small ${o.priority ? 'quiet' : 'primary'}" data-priority-order="${escapeHtml(o.id)}">
-            ${o.priority ? '⚡ Đã ưu tiên' : '⚡ Ưu tiên ngay'}
-          </button>
-        </article>
-      `).join('')
+    ? list.map(o => {
+        const nextLabel = o.status === 'new' ? 'Nhận nấu' : o.status === 'cooking' ? 'Báo xong' : 'Giao bàn';
+        return `
+          <article class="alert-row">
+            <div class="alert-time">
+              <strong>${o.liveWait}</strong>
+              <span>phút</span>
+            </div>
+            <div>
+              <h3><a href="kitchen-order-detail.html?id=${encodeURIComponent(o.id)}">Bàn ${escapeHtml(o.table)} · ${escapeHtml(o.id)}</a></h3>
+              <p>${(o.items || []).filter(x => !x.voided).reduce((s, x) => s + Number(x.qty || 1), 0)} phần món · ${escapeHtml(o.note || 'Không có ghi chú')}</p>
+            </div>
+            ${badge(o.status)}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+              <button type="button" class="button small quiet" data-alert-bump="${escapeHtml(o.id)}">${nextLabel}</button>
+              <button type="button" class="button small ${o.priority ? 'quiet' : 'primary'}" data-priority-order="${escapeHtml(o.id)}">
+                ${o.priority ? '⚡ Đã ưu tiên' : '⚡ Ưu tiên ngay'}
+              </button>
+            </div>
+          </article>
+        `;
+      }).join('')
     : emptyState('Không có đơn trễ', `Tất cả đơn đang chế biến đều nằm dưới ngưỡng ${threshold} phút.`);
 }
 
@@ -140,6 +153,55 @@ function runLoadAI(form) {
   }, 400);
 }
 
+function batchPrioritizeLateOrders(logPlanContent = '') {
+  const threshold = +(document.querySelector('#alert-threshold')?.value || 15);
+  const orders = getStore('orders', appData.orders || []);
+  const targets = orders.filter(o => ['new', 'cooking', 'ready'].includes(o.status) && getOrderWait(o) >= threshold && !o.priority);
+  const targetIds = targets.map(o => o.id);
+  const tableList = targets.map(o => o.table);
+
+  targets.forEach(o => {
+    o.priority = true;
+    o.updatedAt = new Date().toISOString();
+    if (typeof updateOrderRemote === 'function') updateOrderRemote(o).catch(console.warn);
+  });
+
+  if (targets.length > 0) setStore('orders', orders);
+  if (logPlanContent) {
+    const decision = {
+      id: uid('ai'),
+      type: 'kitchen-load-plan',
+      goal: `Điều phối đơn trễ (> ${threshold} phút)`,
+      proposal: logPlanContent,
+      savedAt: new Date().toISOString()
+    };
+    setStore('aiDecision', decision, true);
+    const log = getStore('aiDecisionsLog', []);
+    setStore('aiDecisionsLog', Array.isArray(log) ? [decision, ...log].slice(0, 15) : [decision], true);
+  }
+  kitchenAlertsPage();
+  const msg = targets.length
+    ? `Đã ưu tiên ${targets.length} đơn trễ (Bàn ${tableList.join(', ')})`
+    : 'Tất cả đơn vượt ngưỡng đều đã được gắn cờ ưu tiên';
+  if (typeof announceSR === 'function') announceSR(msg);
+  toast(msg, {
+    tone: targets.length ? 'success' : 'info',
+    duration: 6000,
+    actionLabel: targets.length ? 'Hoàn tác' : undefined,
+    onAction: targets.length
+      ? () => {
+          const fresh = getStore('orders', appData.orders || []);
+          fresh.forEach(o => {
+            if (targetIds.includes(o.id)) o.priority = false;
+          });
+          setStore('orders', fresh);
+          kitchenAlertsPage();
+          toast('Đã hoàn tác gắn cờ ưu tiên hàng loạt', 'info');
+        }
+      : undefined
+  });
+}
+
 document.addEventListener('input', e => {
   if (e.target.closest('#load-form')) {
     e.target.closest('#load-form').dataset.userEdited = 'true';
@@ -149,6 +211,42 @@ document.addEventListener('input', e => {
 document.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
+
+  if (b.dataset.alertBump) {
+    const orderId = b.dataset.alertBump;
+    const orders = getStore('orders', appData.orders || []);
+    const o = orders.find(x => x.id === orderId);
+    if (!o) return;
+    const nextMap = { new: 'cooking', cooking: 'ready', ready: 'served' };
+    const nextStatus = nextMap[o.status];
+    if (!nextStatus) return;
+    const prevStatus = o.status;
+    const prevWait = o.wait;
+    o.status = nextStatus;
+    if (['ready', 'served'].includes(o.status) && Array.isArray(o.items)) {
+      o.items.forEach(it => { if (!it.voided) it.done = true; });
+    }
+    if (o.status === 'served') o.wait = getOrderWait(o);
+    o.updatedAt = new Date().toISOString();
+    if (typeof updateOrderRemote === 'function') updateOrderRemote(o).catch(console.warn);
+    setStore('orders', orders, false, { tableCode: o.table });
+    kitchenAlertsPage();
+    toast(`Đơn ${o.id} (Bàn ${o.table}) → ${statusLabel(o.status)}`, {
+      tone: 'success',
+      duration: 6000,
+      actionLabel: 'Hoàn tác',
+      onAction: () => {
+        const fresh = getStore('orders', appData.orders || []);
+        const t = fresh.find(x => x.id === orderId);
+        if (!t) return;
+        t.status = prevStatus;
+        t.wait = prevWait;
+        setStore('orders', fresh, false, { tableCode: t.table });
+        kitchenAlertsPage();
+      }
+    });
+    return;
+  }
 
   if (b.dataset.priorityOrder) {
     const orders = getStore('orders', appData.orders || []);
@@ -164,24 +262,13 @@ document.addEventListener('click', e => {
   }
 
   const action = b.dataset.action;
+  if (action === 'batch-prioritize-late') {
+    batchPrioritizeLateOrders();
+    return;
+  }
   if (action === 'apply-load-plan') {
-    const threshold = +(document.querySelector('#alert-threshold')?.value || 15);
-    const orders = getStore('orders', appData.orders || []);
-    let prioritizedCount = 0;
-    orders.forEach(o => {
-      if (['new', 'cooking', 'ready'].includes(o.status) && getOrderWait(o) >= threshold && !o.priority) {
-        o.priority = true;
-        prioritizedCount++;
-      }
-    });
-    if (prioritizedCount > 0) setStore('orders', orders);
-    setStore('aiDecision', {
-      type: action,
-      content: document.querySelector('#ai-load-copy')?.value?.trim() || '',
-      savedAt: new Date().toISOString()
-    });
-    kitchenAlertsPage();
-    toast(`Đã áp dụng kế hoạch AI và gắn cờ ưu tiên ${prioritizedCount} đơn trễ!`);
+    batchPrioritizeLateOrders(document.querySelector('#ai-load-copy')?.value?.trim() || 'Đã áp dụng kế hoạch AI');
+    return;
   }
   if (action === 'edit-ai') {
     const ta = b.closest('.ai-answer')?.querySelector('#ai-load-copy');

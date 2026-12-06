@@ -5,6 +5,33 @@
  * ============================================================================
  */
 
+const USER_FILTER_KEY = 'menumind:userFilters';
+let userFiltersRestored = false;
+
+function loadUserFilters() {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(USER_FILTER_KEY) || 'null');
+    if (raw && typeof raw === 'object') {
+      return {
+        query: String(raw.query || ''),
+        role: String(raw.role || 'all'),
+        status: String(raw.status || 'all')
+      };
+    }
+  } catch {}
+  return { query: '', role: 'all', status: 'all' };
+}
+
+function saveUserFilters() {
+  try {
+    sessionStorage.setItem(USER_FILTER_KEY, JSON.stringify({
+      query: (document.querySelector('#user-search')?.value || '').trim(),
+      role: document.querySelector('#user-role-filter')?.value || 'all',
+      status: document.querySelector('#user-status-filter')?.value || 'all'
+    }));
+  } catch {}
+}
+
 function staffDirectory() {
   const remoteStaff = getStore('staff', appData.staff || []);
   const currentStaff = getAuthSession()?.staff;
@@ -13,6 +40,10 @@ function staffDirectory() {
     directory.unshift({ ...currentStaff, shift: currentStaff.shift || 'Cả ngày', currentSession: true });
   }
   return directory;
+}
+
+function countActiveAdmins(list) {
+  return (list || []).filter(u => u && u.role === 'admin' && (u.status || 'active') === 'active').length;
 }
 
 function roleDisplayName(role) {
@@ -49,20 +80,34 @@ function renderUserTableRows(staffList) {
         <td data-label="Ca làm">${escapeHtml(user.shift || 'Linh hoạt')}</td>
         <td data-label="Trạng thái">${badge(user.status || 'active')}</td>
         <td data-label="Thao tác">
-          <button 
-            type="button"
-            class="link-button ${user.status === 'active' ? 'danger-text' : ''}" 
-            data-toggle-user="${escapeHtml(user.id)}" 
-            ${isCurrent ? 'disabled title="Không thể vô hiệu hóa tài khoản đang đăng nhập"' : ''}>
-            ${isCurrent ? 'Đang đăng nhập' : user.status === 'active' ? 'Vô hiệu hóa' : 'Kích hoạt'}
-          </button>
+          <div class="row-action-group">
+            <button type="button" class="link-button" data-edit-user="${escapeHtml(user.id)}">Sửa</button>
+            <button 
+              type="button"
+              class="link-button ${user.status === 'active' ? 'danger-text' : ''}" 
+              data-toggle-user="${escapeHtml(user.id)}" 
+              ${isCurrent ? 'disabled title="Không thể vô hiệu hóa tài khoản đang đăng nhập"' : ''}>
+              ${isCurrent ? 'Đang đăng nhập' : user.status === 'active' ? 'Vô hiệu hóa' : 'Kích hoạt'}
+            </button>
+          </div>
         </td>
       </tr>
     `;
   }).join('');
 }
 
-function applyFilters() {
+function applyFilters(restoreFocusSelector = '') {
+  if (!userFiltersRestored) {
+    userFiltersRestored = true;
+    const saved = loadUserFilters();
+    const s = document.querySelector('#user-search');
+    const r = document.querySelector('#user-role-filter');
+    const st = document.querySelector('#user-status-filter');
+    if (s) s.value = saved.query;
+    if (r) r.value = saved.role;
+    if (st) st.value = saved.status;
+  }
+
   const query = (document.querySelector('#user-search')?.value || '').trim();
   const roleFilter = document.querySelector('#user-role-filter')?.value || 'all';
   const statusFilter = document.querySelector('#user-status-filter')?.value || 'all';
@@ -115,14 +160,58 @@ function applyFilters() {
       </table>
     `;
   }
+
+  if (restoreFocusSelector) {
+    document.querySelector(restoreFocusSelector)?.focus?.();
+  }
 }
 
 function adminUsersPage() {
   applyFilters();
 }
 
+function openUserModal(user = null) {
+  const dialog = document.querySelector('#user-dialog');
+  const form = document.querySelector('#add-user-form');
+  const titleEl = document.querySelector('#dialog-title');
+  const editIdEl = document.querySelector('#edit-user-id');
+  const nameInput = document.querySelector('#add-user-name');
+  const emailInput = document.querySelector('#add-user-email');
+  const roleSelect = document.querySelector('#add-user-role');
+  const shiftSelect = document.querySelector('#add-user-shift');
+  const saveBtn = document.querySelector('#btn-save-user');
+  if (!dialog || !form) return;
+
+  form.reset();
+  form.querySelectorAll('[aria-invalid]').forEach(el => el.removeAttribute('aria-invalid'));
+  document.querySelectorAll('#user-dialog .field-error').forEach(el => {
+    el.textContent = '';
+    el.classList.remove('active');
+  });
+
+  if (user) {
+    if (titleEl) titleEl.textContent = `Chỉnh sửa hồ sơ: ${user.name}`;
+    if (editIdEl) editIdEl.value = user.id;
+    if (nameInput) nameInput.value = user.name || '';
+    if (emailInput) { emailInput.value = user.email || ''; emailInput.readOnly = true; }
+    if (roleSelect) roleSelect.value = user.role || 'service';
+    if (shiftSelect) shiftSelect.value = user.shift || 'Linh hoạt';
+    if (saveBtn) saveBtn.textContent = 'Lưu thay đổi';
+  } else {
+    if (titleEl) titleEl.textContent = 'Thêm nhân viên mới';
+    if (editIdEl) editIdEl.value = '';
+    if (emailInput) { emailInput.value = ''; emailInput.readOnly = false; }
+    if (saveBtn) saveBtn.textContent = 'Lưu tài khoản';
+  }
+  openDialogSafe(dialog);
+  nameInput?.focus?.();
+}
+
 const debouncedUserSearch = typeof debounce === 'function'
-  ? debounce(() => applyFilters(), 220)
+  ? debounce(() => {
+      saveUserFilters();
+      applyFilters();
+    }, 220)
   : () => applyFilters();
 
 document.addEventListener('input', e => {
@@ -143,22 +232,51 @@ document.addEventListener('input', e => {
 
 document.addEventListener('change', e => {
   if (e.target.id === 'user-role-filter' || e.target.id === 'user-status-filter') {
+    saveUserFilters();
     applyFilters();
   }
 });
+
+function setStaffStatusLocal(userId, nextStatus, restoreFocus = false) {
+  const allStaff = staffDirectory();
+  const user = allStaff.find(u => u.id === userId);
+  if (!user) return null;
+  user.status = nextStatus;
+  setStore('staff', allStaff);
+  if (appData) appData.staff = allStaff;
+  if (typeof setStaffStatusRemote === 'function') {
+    setStaffStatusRemote(user.id, user.status).catch(console.warn);
+  }
+  applyFilters(restoreFocus ? `[data-toggle-user="${userId}"]` : '');
+  return user;
+}
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
 
-  if (b.dataset.open === 'user-dialog') {
-    const form = document.querySelector('#add-user-form');
-    form?.reset();
-    form?.querySelectorAll('[aria-invalid]').forEach(el => el.removeAttribute('aria-invalid'));
-    document.querySelectorAll('#user-dialog .field-error').forEach(el => {
-      el.textContent = '';
-      el.classList.remove('active');
-    });
+  if (b.id === 'btn-open-add-user' || b.dataset.open === 'user-dialog') {
+    openUserModal(null);
+    return;
+  }
+
+  if (b.id === 'btn-export-users-csv') {
+    const allStaff = staffDirectory();
+    if (typeof downloadCsvFile === 'function') {
+      downloadCsvFile(
+        `menumind-nhan-su-${new Date().toISOString().slice(0, 10)}.csv`,
+        ['Mã NV', 'Họ và tên', 'Email', 'Vai trò', 'Ca làm việc', 'Trạng thái'],
+        allStaff.map(u => [u.id, u.name, u.email, roleDisplayName(u.role), u.shift || 'Linh hoạt', statusLabel(u.status || 'active')])
+      );
+      toast(`Đã xuất danh sách ${allStaff.length} nhân sự ra CSV`);
+    }
+    return;
+  }
+
+  if (b.dataset.editUser) {
+    const allStaff = staffDirectory();
+    const user = allStaff.find(u => u.id === b.dataset.editUser);
+    if (user) openUserModal(user);
     return;
   }
 
@@ -169,6 +287,7 @@ document.addEventListener('click', async e => {
     if (searchInput) searchInput.value = '';
     if (roleSelect) roleSelect.value = 'all';
     if (statusSelect) statusSelect.value = 'all';
+    saveUserFilters();
     applyFilters();
     toast('Đã đặt lại tất cả bộ lọc');
     return;
@@ -186,6 +305,11 @@ document.addEventListener('click', async e => {
     }
 
     const willDisable = user.status === 'active';
+    if (willDisable && user.role === 'admin' && countActiveAdmins(allStaff) <= 1) {
+      toast('Không thể vô hiệu hóa Quản trị viên hoạt động duy nhất của hệ thống', 'error');
+      return;
+    }
+
     if (willDisable) {
       const ok = typeof confirmAction === 'function'
         ? await confirmAction({
@@ -198,14 +322,17 @@ document.addEventListener('click', async e => {
       if (!ok) return;
     }
 
-    user.status = willDisable ? 'inactive' : 'active';
-    setStore('staff', allStaff);
-    if (appData) appData.staff = allStaff;
-    if (typeof setStaffStatusRemote === 'function') {
-      setStaffStatusRemote(user.id, user.status).catch(console.warn);
-    }
-    applyFilters();
-    toast(`Đã ${user.status === 'active' ? 'kích hoạt' : 'vô hiệu hóa'} tài khoản ${user.name}`);
+    const prevStatus = user.status || 'active';
+    const nextStatus = willDisable ? 'inactive' : 'active';
+    setStaffStatusLocal(user.id, nextStatus, true);
+    toast(`Đã ${nextStatus === 'active' ? 'kích hoạt' : 'vô hiệu hóa'} tài khoản ${user.name}`, {
+      tone: 'info',
+      actionLabel: 'Hoàn tác',
+      onAction: () => {
+        setStaffStatusLocal(user.id, prevStatus, true);
+        toast(`Đã hoàn tác trạng thái tài khoản ${user.name}`);
+      }
+    });
   }
 });
 
@@ -215,6 +342,7 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
 
   const fd = new FormData(f);
+  const editId = String(fd.get('editId') || '').trim();
   const name = String(fd.get('name') || '').trim();
   const email = String(fd.get('email') || '').trim().toLowerCase();
   const role = String(fd.get('role') || 'service');
@@ -234,14 +362,21 @@ document.addEventListener('submit', async e => {
   }
 
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!email || !emailPattern.test(email)) {
+  if (!editId && (!email || !emailPattern.test(email))) {
     if (errEmail) { errEmail.textContent = 'Vui lòng nhập định dạng email hợp lệ (ví dụ: user@menumind.vn).'; errEmail.classList.add('active'); }
     emailInput?.setAttribute('aria-invalid', 'true');
     firstInvalid = firstInvalid || emailInput;
   }
 
   const allStaff = staffDirectory();
-  const isDuplicate = allStaff.some(u => String(u.email || '').toLowerCase() === email);
+  const existingUser = editId ? allStaff.find(u => u.id === editId) : null;
+
+  if (existingUser && existingUser.role === 'admin' && role !== 'admin' && (existingUser.status || 'active') === 'active' && countActiveAdmins(allStaff) <= 1) {
+    toast('Không thể hạ quyền Quản trị viên đang hoạt động duy nhất của hệ thống', 'error');
+    return;
+  }
+
+  const isDuplicate = !editId && allStaff.some(u => String(u.email || '').toLowerCase() === email);
   if (isDuplicate && !firstInvalid) {
     if (errEmail) { errEmail.textContent = 'Email này đã tồn tại trong hệ thống. Vui lòng chọn email khác!'; errEmail.classList.add('active'); }
     emailInput?.setAttribute('aria-invalid', 'true');
@@ -256,38 +391,59 @@ document.addEventListener('submit', async e => {
   const submitButton = document.querySelector('#btn-save-user');
   if (submitButton) {
     submitButton.disabled = true;
-    submitButton.textContent = 'Đang tạo tài khoản...';
+    submitButton.textContent = editId ? 'Đang lưu...' : 'Đang tạo tài khoản...';
   }
 
   try {
-    const newUser = {
-      id: uid('u'),
-      name,
-      email,
-      role,
-      shift,
-      status: 'active'
-    };
+    if (existingUser) {
+      existingUser.name = name;
+      existingUser.role = role;
+      existingUser.shift = shift;
+      setStore('staff', allStaff);
+      if (appData) appData.staff = allStaff;
 
-    if (typeof createStaffProfileRemote === 'function') {
-      await createStaffProfileRemote(newUser).catch(console.warn);
+      // Đồng bộ phiên đang đăng nhập nếu quản trị viên tự đổi tên hoặc ca làm
+      const sess = getAuthSession();
+      if (sess?.staff && String(sess.staff.email).toLowerCase() === String(existingUser.email).toLowerCase()) {
+        sess.staff = { ...sess.staff, name, role, shift };
+        sessionStorage.setItem('menumind:session', JSON.stringify(sess));
+        if (typeof updateRolePill === 'function') updateRolePill();
+      }
+
+      closeDialogSafe(document.querySelector('#user-dialog'));
+      f.reset();
+      applyFilters();
+      toast(`Đã cập nhật hồ sơ nhân sự ${name} (${roleDisplayName(role)})`);
+    } else {
+      const newUser = {
+        id: uid('u'),
+        name,
+        email,
+        role,
+        shift,
+        status: 'active'
+      };
+
+      if (typeof createStaffProfileRemote === 'function') {
+        await createStaffProfileRemote(newUser).catch(console.warn);
+      }
+
+      allStaff.unshift(newUser);
+      setStore('staff', allStaff);
+      if (appData) appData.staff = allStaff;
+
+      closeDialogSafe(document.querySelector('#user-dialog'));
+      f.reset();
+      applyFilters();
+      const remoteActive = typeof isRemoteEnabled === 'function' && isRemoteEnabled();
+      toast(
+        remoteActive
+          ? `Đã tạo hồ sơ ${name} (${roleDisplayName(role)}). Vui lòng cấp mật khẩu đăng nhập trên hệ thống xác thực.`
+          : `Đã thêm nhân viên ${name} (${roleDisplayName(role)}) — mật khẩu mặc định cục bộ: 123456`
+      );
     }
-
-    allStaff.unshift(newUser);
-    setStore('staff', allStaff);
-    if (appData) appData.staff = allStaff;
-
-    closeDialogSafe(document.querySelector('#user-dialog'));
-    f.reset();
-    applyFilters();
-    const remoteActive = typeof isRemoteEnabled === 'function' && isRemoteEnabled();
-    toast(
-      remoteActive
-        ? `Đã tạo hồ sơ ${name} (${roleDisplayName(role)}). Vui lòng cấp mật khẩu đăng nhập trên hệ thống xác thực.`
-        : `Đã thêm nhân viên ${name} (${roleDisplayName(role)}) — mật khẩu mặc định cục bộ: 123456`
-    );
   } catch (error) {
-    toast(`Không thể tạo tài khoản: ${error.message}`, 'error');
+    toast(`Không thể lưu tài khoản: ${error.message}`, 'error');
   } finally {
     if (submitButton) {
       submitButton.disabled = false;
@@ -296,4 +452,22 @@ document.addEventListener('submit', async e => {
   }
 });
 
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (typeof isTypingTarget === 'function' && isTypingTarget(e.target)) return;
+  if (document.querySelector('dialog[open]')) return;
+  if (e.key === 'n' || e.key === 'N') {
+    e.preventDefault();
+    openUserModal(null);
+  }
+});
+
+if (typeof registerPageShortcuts === 'function') {
+  registerPageShortcuts([
+    { keys: '/', desc: 'Tìm nhanh nhân sự theo tên hoặc email' },
+    { keys: 'N', desc: 'Mở hộp thoại thêm nhân viên mới' }
+  ]);
+}
+
 bootPage(adminUsersPage);
+

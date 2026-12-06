@@ -4,26 +4,72 @@
 
 let currentSelectedOrderId = new URLSearchParams(location.search).get('id')?.trim() || '';
 
+const KITCHEN_QUICK_NOTES = ['Làm gấp', 'Mang cùng lúc', 'Chờ nguyên liệu', 'Hết nguyên liệu — đã báo khách'];
+
 function readKitchenDetailDraft(orderId) {
   if (typeof draftStore === 'undefined') return null;
-  const raw = draftStore.get(`kdetail:${orderId}`, '');
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
+  const val = draftStore.get(`kdetail:${orderId}`, null);
+  if (!val) return null;
+  if (typeof val === 'object') return val;
+  try { return JSON.parse(val); } catch { return null; }
 }
 
 function writeKitchenDetailDraft(orderId, patch) {
   if (typeof draftStore === 'undefined') return;
   const current = readKitchenDetailDraft(orderId) || {};
-  draftStore.set(`kdetail:${orderId}`, JSON.stringify({ ...current, ...patch }));
+  draftStore.set(`kdetail:${orderId}`, { ...current, ...patch });
 }
 
 function clearKitchenDetailDraft(orderId) {
   if (typeof draftStore !== 'undefined') draftStore.clear(`kdetail:${orderId}`);
 }
+
+function recalculateOrderTotalsInPlace(order) {
+  if (!order) return;
+  const totals = typeof calculateSessionTotals === 'function'
+    ? calculateSessionTotals([order])
+    : { subtotal: 0, serviceFee: 0, vatAmount: 0, grandTotal: 0 };
+  order.subtotal = totals.subtotal;
+  order.serviceFee = totals.serviceFee;
+  order.vatAmount = totals.vatAmount;
+  order.total = totals.grandTotal;
+}
+
+function voidOrRestoreOrderItem(orderId, itemIdx) {
+  const orders = getStore('orders', appData.orders || []);
+  const menuItems = getStore('menuItems', appData.menuItems || []);
+  const o = orders.find(x => x.id === orderId);
+  if (!o || !Array.isArray(o.items) || !o.items[itemIdx]) return null;
+
+  const line = o.items[itemIdx];
+  const willVoid = !line.voided;
+  line.voided = willVoid;
+  if (willVoid) line.done = true;
+
+  const m = menuItems.find(x => x.id === line.menuId);
+  if (m) {
+    const qty = Math.max(1, Number(line.qty) || 1);
+    m.orders = willVoid
+      ? Math.max(0, (Number(m.orders) || 0) - qty)
+      : (Number(m.orders) || 0) + qty;
+    setStore('menuItems', menuItems);
+  }
+
+  recalculateOrderTotalsInPlace(o);
+
+  const remainingActive = o.items.filter(it => !it.voided);
+  if (remainingActive.length === 0) {
+    o.status = 'cancelled';
+  } else if (remainingActive.every(it => it.done) && ['new', 'cooking'].includes(o.status)) {
+    o.status = 'ready';
+  }
+  o.updatedAt = new Date().toISOString();
+  setStore('orders', orders, false, { tableCode: o.table });
+  if (typeof updateOrderRemote === 'function') updateOrderRemote(o).catch(console.warn);
+  if (typeof recalculatePendingPayment === 'function') recalculatePendingPayment(o.table);
+  return { order: o, line, voided: willVoid };
+}
+window.voidOrRestoreOrderItem = voidOrRestoreOrderItem;
 
 function kitchenDetailPage() {
   const orders = getStore('orders', appData.orders || []);
@@ -51,8 +97,10 @@ function kitchenDetailPage() {
     ? parsed.date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
     : o.createdAt;
   const waitText = typeof formatOrderWaitLabel === 'function' ? formatOrderWaitLabel(o) : `${getOrderWait(o)} phút chờ`;
-  const doneCount = (o.items || []).filter(x => x.done).length;
-  const totalGroups = (o.items || []).length;
+  const activeLines = (o.items || []).filter(x => !x.voided);
+  const doneCount = activeLines.filter(x => x.done).length;
+  const totalGroups = activeLines.length;
+  const isClosed = ['served', 'cancelled'].includes(o.status);
 
   const draft = readKitchenDetailDraft(o.id);
   const effectiveStatus = draft?.status || o.status;
@@ -66,11 +114,17 @@ function kitchenDetailPage() {
     </option>
   `).join('');
 
+  if (typeof registerPageShortcuts === 'function') {
+    registerPageShortcuts([
+      { keys: 'Ctrl / ⌘ + S', desc: 'Lưu cập nhật trạng thái & ghi chú nội bộ' }
+    ]);
+  }
+
   wrapper.innerHTML = `
     ${pageHead(
       `Chi tiết ${escapeHtml(o.id)}${o.priority ? ' · ⚡ ĐƠN ƯU TIÊN' : ''}`,
-      `Bàn ${escapeHtml(o.table)} · ${(o.items || []).reduce((s, x) => s + Number(x.qty || 1), 0)} phần món`,
-      `Gửi lúc ${escapeHtml(createdTimeLabel)} · Đã hoàn thành ${doneCount}/${totalGroups} nhóm món.`,
+      `Bàn ${escapeHtml(o.table)} · ${activeLines.reduce((s, x) => s + Number(x.qty || 1), 0)} phần món`,
+      `Gửi lúc ${escapeHtml(createdTimeLabel)} · Đã hoàn thành ${doneCount}/${totalGroups} nhóm món · Tổng ${money(calculateOrderTotal(o))}.`,
       `<label class="compact-field">Chọn nhanh đơn
         <select id="kitchen-order-switcher" aria-label="Chuyển đổi đơn chế biến">
           ${orderSwitcherOptions}
@@ -85,21 +139,33 @@ function kitchenDetailPage() {
             <p class="kicker">Danh sách chế biến (${doneCount}/${totalGroups} hoàn tất)</p>
             <h2>Các món trong đơn</h2>
           </div>
-          ${badge(o.status)}
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            ${!isClosed && doneCount < totalGroups ? `<button type="button" class="button small quiet" data-action="tick-all-items" data-order-id="${escapeHtml(o.id)}">✓ Xong tất cả món</button>` : ''}
+            ${badge(o.status)}
+          </div>
         </div>
         ${(o.items || []).map((x, n) => {
           const m = menuItems.find(i => i.id === x.menuId);
           return `
-            <article class="prep-row" style="${x.done ? 'opacity:.74;background:var(--paper);' : ''}">
+            <article class="prep-row" style="${x.voided ? 'opacity:.56;background:var(--red-soft);' : x.done ? 'opacity:.76;background:var(--paper);' : ''}">
               <span>${n + 1}</span>
               <div>
-                <h3>${x.qty} × ${escapeHtml(m?.name || x.name || x.menuId)} <small style="font-weight:500;">(~${m?.time || 12} phút)</small></h3>
-                <p>${escapeHtml(x.note || 'Chế biến theo công thức tiêu chuẩn')}</p>
+                <h3>${x.voided ? '<s>' : ''}${x.qty} × ${escapeHtml(m?.name || x.name || x.menuId)}${x.voided ? '</s>' : ''} <small style="font-weight:500;">(~${m?.time || 12} phút)</small></h3>
+                <p>${x.voided ? '<strong style="color:var(--danger);">Đã hủy món (86) — tự động trừ tiền hóa đơn</strong>' : escapeHtml(x.note || 'Chế biến theo công thức tiêu chuẩn')}</p>
               </div>
-              <label class="check">
-                <input type="checkbox" data-prep-item-index="${n}" data-prep-order="${escapeHtml(o.id)}" ${x.done ? 'checked' : ''} ${['served', 'cancelled'].includes(o.status) ? 'disabled' : ''}>
-                ${x.done ? 'Đã xong ✓' : 'Hoàn thành'}
-              </label>
+              <div class="prep-row-actions">
+                ${!x.voided ? `
+                  <label class="check">
+                    <input type="checkbox" data-prep-item-index="${n}" data-prep-order="${escapeHtml(o.id)}" ${x.done ? 'checked' : ''} ${isClosed ? 'disabled' : ''}>
+                    ${x.done ? 'Đã xong ✓' : 'Hoàn thành'}
+                  </label>
+                ` : ''}
+                ${!isClosed || x.voided ? `
+                  <button type="button" class="link-button ${x.voided ? '' : 'danger-text'}" data-void-item-index="${n}" data-void-order="${escapeHtml(o.id)}">
+                    ${x.voided ? 'Khôi phục món' : 'Hủy món (86)'}
+                  </button>
+                ` : ''}
+              </div>
             </article>
           `;
         }).join('')}
@@ -111,7 +177,7 @@ function kitchenDetailPage() {
 
       <aside class="order-panel" data-dirty="${isDirty ? 'true' : 'false'}">
         <p class="kicker">Tiến độ đơn · Bàn ${escapeHtml(o.table)}</p>
-        <h2>${escapeHtml(waitText)}</h2>
+        <h2 data-live-wait-order="${escapeHtml(o.id)}">${escapeHtml(waitText)}</h2>
         <label>
           Chuyển trạng thái
           <select id="order-status" data-order-id="${escapeHtml(o.id)}">
@@ -121,8 +187,11 @@ function kitchenDetailPage() {
         <label>
           Ghi chú nội bộ bếp / phục vụ
           <textarea id="kitchen-note" data-order-id="${escapeHtml(o.id)}" rows="3" maxlength="200" placeholder="Thông báo cho phục vụ hoặc ca sau (không ghi đè ghi chú của khách)...">${escapeHtml(effectiveKitchenNote)}</textarea>
+          <div class="quick-note-chips" role="group" aria-label="Chọn nhanh ghi chú nội bộ bếp">
+            ${KITCHEN_QUICK_NOTES.map(n => `<button type="button" class="quick-note-chip" data-kdetail-note="${escapeHtml(n)}">${escapeHtml(n)}</button>`).join('')}
+          </div>
         </label>
-        <button type="button" class="button primary full" data-update-order="${escapeHtml(o.id)}" data-after="board">Lưu &amp; về bảng bếp</button>
+        <button type="button" class="button primary full" data-shortcut-save="1" data-update-order="${escapeHtml(o.id)}" data-after="board">Lưu &amp; về bảng bếp</button>
         ${nextActiveOrder ? `<button type="button" class="button quiet full" data-update-order="${escapeHtml(o.id)}" data-after="${escapeHtml(nextActiveOrder.id)}">Lưu &amp; mở đơn kế (${escapeHtml(nextActiveOrder.id)})</button>` : ''}
         <button type="button" class="button quiet full" data-priority-order="${escapeHtml(o.id)}">
           ${o.priority ? '⚡ Bỏ đánh dấu ưu tiên' : '⚡ Đánh dấu ưu tiên'}
@@ -167,8 +236,9 @@ document.addEventListener('change', async e => {
     if (!o || !Array.isArray(o.items) || !o.items[itemIdx]) return;
 
     o.items[itemIdx].done = e.target.checked;
-    const allDone = o.items.every(item => item.done);
-    const anyDone = o.items.some(item => item.done);
+    const activeItems = o.items.filter(it => !it.voided);
+    const allDone = activeItems.length > 0 && activeItems.every(item => item.done);
+    const anyDone = activeItems.some(item => item.done);
 
     if (allDone && ['new', 'cooking'].includes(o.status)) {
       o.status = 'ready';
@@ -181,15 +251,71 @@ document.addEventListener('change', async e => {
     o.updatedAt = new Date().toISOString();
     setStore('orders', orders, false, { tableCode: o.table });
     if (typeof updateOrderRemote === 'function') {
-      await remoteWrite(() => updateOrderRemote(o), { silent: true });
+      await updateOrderRemote(o).catch(console.warn);
     }
     kitchenDetailPage();
+    document.querySelector(`[data-prep-order="${orderId}"][data-prep-item-index="${itemIdx}"]`)?.focus?.();
   }
 });
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
+
+  if (b.dataset.kdetailNote) {
+    const ta = document.querySelector('#kitchen-note');
+    if (ta) {
+      const token = b.dataset.kdetailNote;
+      const parts = ta.value.split(',').map(s => s.trim()).filter(Boolean);
+      const idx = parts.findIndex(s => s.toLowerCase() === token.toLowerCase());
+      if (idx >= 0) parts.splice(idx, 1);
+      else parts.push(token);
+      ta.value = parts.join(', ').slice(0, 200);
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return;
+  }
+
+  if (b.dataset.action === 'tick-all-items') {
+    const orderId = b.dataset.orderId;
+    const orders = getStore('orders', appData.orders || []);
+    const o = orders.find(x => x.id === orderId);
+    if (!o) return;
+    (o.items || []).forEach(it => { if (!it.voided) it.done = true; });
+    if (['new', 'cooking'].includes(o.status)) o.status = 'ready';
+    o.updatedAt = new Date().toISOString();
+    setStore('orders', orders, false, { tableCode: o.table });
+    if (typeof updateOrderRemote === 'function') await updateOrderRemote(o).catch(console.warn);
+    kitchenDetailPage();
+    toast(`Đã đánh dấu xong toàn bộ món đơn ${o.id} → Chờ phục vụ!`);
+    return;
+  }
+
+  if (b.dataset.voidItemIndex !== undefined) {
+    const orderId = b.dataset.voidOrder;
+    const idx = Number(b.dataset.voidItemIndex);
+    const orders = getStore('orders', appData.orders || []);
+    const o = orders.find(x => x.id === orderId);
+    const line = o?.items?.[idx];
+    if (!o || !line) return;
+    if (!line.voided) {
+      const ok = typeof confirmAction === 'function'
+        ? await confirmAction({
+            title: `Hủy món (86) trong đơn ${orderId}`,
+            message: `Hủy ${line.qty}× ${line.name || line.menuId}? Tiền món này sẽ tự động trừ khỏi hóa đơn Bàn ${o.table} (bạn có thể khôi phục lại bất cứ lúc nào).`,
+            confirmLabel: 'Xác nhận hủy món',
+            tone: 'danger'
+          })
+        : true;
+      if (!ok) return;
+    }
+    const res = voidOrRestoreOrderItem(orderId, idx);
+    if (res) {
+      kitchenDetailPage();
+      toast(res.voided ? `Đã hủy món và cập nhật lại hóa đơn Bàn ${res.order.table}` : `Đã khôi phục món trong đơn ${res.order.id}`, 'info');
+    }
+    return;
+  }
 
   if (b.dataset.updateOrder) {
     const orderId = b.dataset.updateOrder;
@@ -224,7 +350,7 @@ document.addEventListener('click', async e => {
     o.updatedAt = new Date().toISOString();
 
     if (['ready', 'served'].includes(o.status) && Array.isArray(o.items)) {
-      o.items.forEach(item => { item.done = true; });
+      o.items.forEach(item => { if (!item.voided) item.done = true; });
     }
     if (['served', 'cancelled'].includes(o.status)) {
       o.wait = getOrderWait(o);
@@ -234,19 +360,27 @@ document.addEventListener('click', async e => {
     const origText = b.textContent;
     b.textContent = 'Đang lưu...';
     try {
-      if (typeof updateOrderRemote === 'function') await updateOrderRemote(o);
+      if (typeof updateOrderRemote === 'function') await updateOrderRemote(o).catch(console.warn);
       setStore('orders', orders, false, { tableCode: o.table });
 
+      const menuItems = getStore('menuItems', appData.menuItems || []);
       if (o.status === 'cancelled' && !wasCancelled) {
-        const menuItems = getStore('menuItems', appData.menuItems || []);
         (o.items || []).forEach(it => {
+          if (it.voided) return;
           const m = menuItems.find(x => x.id === it.menuId);
           if (m) m.orders = Math.max(0, (Number(m.orders) || 0) - (Number(it.qty) || 1));
         });
         setStore('menuItems', menuItems);
-        if (typeof recalculatePendingPayment === 'function') {
-          recalculatePendingPayment(o.table);
-        }
+        if (typeof recalculatePendingPayment === 'function') recalculatePendingPayment(o.table);
+      } else if (wasCancelled && o.status !== 'cancelled') {
+        // Phục hồi lượt gọi và hóa đơn khi đầu bếp mở lại đơn từng bị hủy nhầm
+        (o.items || []).forEach(it => {
+          if (it.voided) return;
+          const m = menuItems.find(x => x.id === it.menuId);
+          if (m) m.orders = (Number(m.orders) || 0) + (Number(it.qty) || 1);
+        });
+        setStore('menuItems', menuItems);
+        if (typeof recalculatePendingPayment === 'function') recalculatePendingPayment(o.table);
       }
 
       clearKitchenDetailDraft(o.id);
@@ -275,7 +409,7 @@ document.addEventListener('click', async e => {
     if (!o) return;
     o.priority = !o.priority;
     o.updatedAt = new Date().toISOString();
-    if (typeof updateOrderRemote === 'function') await remoteWrite(() => updateOrderRemote(o), { silent: true });
+    if (typeof updateOrderRemote === 'function') await updateOrderRemote(o).catch(console.warn);
     setStore('orders', orders, false, { tableCode: o.table });
     toast(o.priority ? `Đã ưu tiên đơn ${o.id}` : `Đã bỏ ưu tiên đơn ${o.id}`);
     kitchenDetailPage();

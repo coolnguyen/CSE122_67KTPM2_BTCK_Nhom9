@@ -23,7 +23,205 @@
 }
 
 .metric-strip strong {
-  font: 800 1.8rem Manrope, sans-serif;
+  font: 800 clamp(1.15rem, 2.8vw, 1.8rem) Manrope, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.shift-reconciliation {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-block-end: 18px;
+}
+
+.reconcile-cell {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.reconcile-cell span {
+  font-size: .72rem;
+  color: var(--muted);
+}
+
+.reconcile-cell strong {
+  font-size: clamp(.95rem, 2vw, 1.2rem);
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.reconcile-cell small {
+  font-size: .7rem;
+  color: var(--muted);
+}
+
+.reconcile-cell.highlight {
+  border-color: var(--leaf);
+  background: var(--blue-soft, rgba(20, 122, 102, 0.08));
+}
+
+.payment-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-block-end: 18px;
+}
+
+.payment-search-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 220px;
+  padding-inline: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.payment-search-field:focus-within {
+  border-color: var(--leaf);
+  box-shadow: 0 0 0 2px var(--focus-ring, rgba(20, 122, 102, 0.2));
+}
+
+.payment-search-field input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 8px 4px;
+  color: var(--ink);
+  font-size: .88rem;
+}
+
+.payment-search-field input:focus {
+  outline: 2px solid transparent;
+}
+
+.compact-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .84rem;
+  color: var(--muted);
+}
+
+.compact-field select {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.payment-discount-tag {
+  display: block;
+  font-size: .72rem;
+  color: var(--leaf);
+}
+
+.cashier-dialog {
+  max-width: 540px;
+  width: calc(100% - 28px);
+}
+
+.cashier-form-grid,
+.z-report-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.z-report-grid > div {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.z-report-grid span {
+  font-size: .74rem;
+  color: var(--muted);
+}
+
+.cashier-summary {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  font-size: .86rem;
+}
+
+.cashier-summary > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.cashier-summary .discount-row strong {
+  color: var(--leaf);
+}
+
+.cashier-summary .total-row {
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: 1rem;
+}
+
+.cashier-cash-section {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+
+.cashier-cash-section[hidden] {
+  display: none;
+}
+
+.cashier-change-box {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: .84rem;
+  font-weight: 700;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.cashier-change-box.ok {
+  border-color: var(--leaf);
+  color: var(--leaf);
+}
+
+.cashier-change-box.warn {
+  border-color: var(--danger, #dc2626);
+  color: var(--danger, #dc2626);
+}
+
+.checkbox-inline {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  font-size: .84rem;
+  cursor: pointer;
+}
+
+.checkbox-inline input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--leaf);
 }
 
 .table-tools {
@@ -79,7 +277,19 @@
   align-items: center;
 }
 
+@media (max-width: 900px) {
+  .shift-reconciliation {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 @media (max-width: 640px) {
+  .shift-reconciliation,
+  .cashier-form-grid,
+  .z-report-grid {
+    grid-template-columns: 1fr;
+  }
+
   .metric-strip {
     grid-template-columns: 1fr 1fr;
   }

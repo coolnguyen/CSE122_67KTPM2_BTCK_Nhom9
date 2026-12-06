@@ -31,7 +31,7 @@
             <a href="diner-order-status.html">Theo dõi đơn</a>
             <a href="login.html">Khu vực nhân viên</a>
         </nav>
-        <a class="role-pill" href="login.html" aria-label="Đổi vai trò"><span class="pulse-dot"></span>Bàn A01</a>
+        <a class="role-pill" href="../index.html#qr-order" aria-label="Chọn bàn ngồi"><span class="pulse-dot"></span>Chọn bàn</a>
     </header>
 
     <main id="main-content" class="site-main">
@@ -40,6 +40,8 @@
             <span aria-hidden="true">/</span>
             <span id="dish-breadcrumb-cat">Chi tiết món</span>
         </nav>
+
+        <div id="dish-allergen-warning" aria-live="polite"></div>
 
         <div id="dish-detail-container" class="detail-layout">
             <article class="detail-card">
@@ -83,6 +85,7 @@
                 <label>
                     Ghi chú cho bếp (tùy chọn)
                     <textarea id="dish-note" name="note" rows="3" maxlength="120" placeholder="Ví dụ: không hành, ít cay, sốt để riêng..."></textarea>
+                    <div id="dish-quick-notes" class="quick-note-chips" role="group" aria-label="Chọn nhanh ghi chú cho bếp"></div>
                     <small>Nếu có dị ứng thực phẩm nghiêm trọng, vui lòng báo thêm với nhân viên phục vụ.</small>
                 </label>
                 <div class="order-total">
@@ -94,6 +97,8 @@
                 <a class="button quiet full" id="back-to-menu-link" href="diner-menu.html">Quay lại thực đơn</a>
             </form>
         </div>
+
+        <section id="dish-pairings" class="pairings-section" aria-label="Món ăn dùng kèm gợi ý" hidden></section>
     </main>
 
     <footer class="site-footer">

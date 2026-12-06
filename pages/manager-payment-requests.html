@@ -56,7 +56,10 @@
                         </p>
                     </div>
                     <div class="head-actions">
-                        <button class="button primary" data-action="refresh-payments">↻ Làm mới</button>
+                        <button type="button" class="button primary" id="btn-manual-checkout">+ Thu tiền bàn đang dùng</button>
+                        <button type="button" class="button quiet" id="btn-z-report">📊 Chốt ca (Z-Report)</button>
+                        <button type="button" class="button quiet" id="btn-export-payments-csv">⬇ Xuất CSV</button>
+                        <button type="button" class="button quiet" data-action="refresh-payments">↻ Làm mới</button>
                     </div>
                 </header>
 
@@ -65,6 +68,25 @@
                     <div><span>Tổng cần thu</span><strong id="pending-total">0 ₫</strong></div>
                     <div><span>Tiền mặt</span><strong id="cash-count">0</strong></div>
                     <div><span>Thẻ / chuyển khoản</span><strong id="card-count">0</strong></div>
+                </section>
+
+                <section id="shift-reconciliation" class="shift-reconciliation" aria-label="Đối soát doanh thu thực thu ca hiện tại"></section>
+
+                <section class="payment-tools" role="search" aria-label="Tìm kiếm và lọc giao dịch thanh toán">
+                    <label class="payment-search-field" for="payment-search">
+                        <span class="sr-only">Tìm mã bàn hoặc mã hóa đơn</span>
+                        <span aria-hidden="true">⌕</span>
+                        <input id="payment-search" type="search" data-primary-search="1" placeholder="Tìm theo mã bàn, mã hóa đơn (VD: A01, HD-)..." autocomplete="off">
+                    </label>
+                    <label class="compact-field" for="payment-method-filter">
+                        <span>Phương thức</span>
+                        <select id="payment-method-filter" aria-label="Lọc theo phương thức thanh toán">
+                            <option value="all">Tất cả phương thức</option>
+                            <option value="cash">Tiền mặt</option>
+                            <option value="bank_transfer">Chuyển khoản</option>
+                            <option value="card">Thẻ tín dụng</option>
+                        </select>
+                    </label>
                 </section>
 
                 <section class="surface payment-queue">

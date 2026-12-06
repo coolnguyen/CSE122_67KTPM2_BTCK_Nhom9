@@ -295,16 +295,67 @@
   font: 800 clamp(1.45rem, 2vw, 2rem)/1 Manrope, sans-serif;
 }
 
-.pending-payment-actions {
+.pending-payment-actions,
+.payment-pending-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
 }
 
-.pending-payment-actions .button {
+.pending-payment-actions .button,
+.payment-pending-actions .button {
   flex: 1;
   min-width: 130px;
+}
+
+.vietqr-preview-box {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px dashed var(--leaf);
+  border-radius: 10px;
+  background: var(--blue-soft);
+  font-size: .8rem;
+}
+
+.vietqr-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.vietqr-meta {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.vietqr-meta div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vietqr-meta dt {
+  color: var(--muted);
+}
+
+.vietqr-meta dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: end;
+}
+
+.service-bell-panel {
+  padding: 18px 20px;
+}
+
+.service-bell-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .payment-methods {
@@ -361,7 +412,7 @@
 }
 
 .payment-methods input:focus-visible+span {
-  outline: 3px solid var(--citrus);
+  outline: 3px solid var(--focus-color);
   outline-offset: 2px;
 }
 
@@ -499,7 +550,7 @@
 
 .fine-print {
   margin: 12px 0 0;
-  font-size: .66rem;
+  font-size: .74rem;
   text-align: center;
 }
 
@@ -549,7 +600,7 @@
     border-inline-end: 0;
   }
 
-  .metric-strip>div {
+  .metric-strip>div:nth-child(-n+2) {
     border-block-end: 1px solid var(--line);
   }
 

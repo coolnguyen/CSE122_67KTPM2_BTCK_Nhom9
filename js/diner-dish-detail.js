@@ -18,6 +18,74 @@ function clampDishQty(val) {
   return Math.min(10, parsed);
 }
 
+function getQuickNotesForDish(item) {
+  const cat = String(item?.category || '');
+  if (cat === 'Đồ uống') {
+    return ['Ít đá', 'Không đá', 'Ít đường', 'Không đường', 'Mang ra trước'];
+  }
+  if (cat === 'Tráng miệng') {
+    return ['Ít ngọt', 'Mang ra sau cùng', 'Thêm muỗng'];
+  }
+  return ['Không hành', 'Ít cay', 'Không cay', 'Sốt để riêng', 'Ít dầu mỡ', 'Chín kỹ'];
+}
+
+function syncQuickNoteChipStates(container, value) {
+  if (!container) return;
+  const parts = String(value || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  container.querySelectorAll('[data-quick-note]').forEach(btn => {
+    const active = parts.includes(String(btn.dataset.quickNote || '').toLowerCase());
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+}
+
+function renderComplementaryPairings(currentDish, menuItems) {
+  const host = document.querySelector('#dish-pairings');
+  if (!host) return;
+  const targetCategories = currentDish.category === 'Đồ uống'
+    ? ['Món chính', 'Khai vị', 'Tráng miệng']
+    : currentDish.category === 'Tráng miệng'
+      ? ['Đồ uống', 'Khai vị']
+      : ['Đồ uống', 'Khai vị', 'Tráng miệng'];
+
+  const picks = menuItems
+    .filter(m => m.available && m.id !== currentDish.id && targetCategories.includes(m.category))
+    .sort((a, b) => (b.orders || 0) - (a.orders || 0))
+    .slice(0, 3);
+
+  if (!picks.length) {
+    host.hidden = true;
+    return;
+  }
+  const locked = !(typeof isBrowseOnlyMode === 'function' && isBrowseOnlyMode()) && paymentLocksOrdering();
+  host.hidden = false;
+  host.innerHTML = `
+    <div class="section-title compact" style="margin-top:32px;">
+      <div>
+        <p class="kicker">Gợi ý dùng kèm</p>
+        <h2>Kết hợp ngon hơn cùng món này</h2>
+      </div>
+    </div>
+    <div class="pairings-grid">
+      ${picks.map(p => `
+        <article class="pairing-card surface">
+          <a href="diner-dish-detail.html?id=${encodeURIComponent(p.id)}" class="pairing-link">
+            <span class="pairing-emoji" aria-hidden="true">${escapeHtml(p.emoji || '🍽️')}</span>
+            <div>
+              <strong>${escapeHtml(p.name)}</strong>
+              <small>${escapeHtml(p.category)} · ~${p.time} phút</small>
+            </div>
+          </a>
+          <div class="pairing-foot">
+            <strong>${money(p.price)}</strong>
+            <button type="button" class="button small quiet" data-quick-pair-add="${escapeHtml(p.id)}" ${locked ? 'disabled' : ''}>+ Thêm</button>
+          </div>
+        </article>
+      `).join('')}
+    </div>
+  `;
+}
+
 function dishDetailPage() {
   const menuItems = getStore('menuItems', appData.menuItems || []);
   const params = new URLSearchParams(location.search);
@@ -62,6 +130,8 @@ function dishDetailPage() {
   const form = document.querySelector('#dish-form');
   const qtyInput = document.querySelector('#dish-qty');
   const noteInput = document.querySelector('#dish-note');
+  const quickNotesHost = document.querySelector('#dish-quick-notes');
+  const allergenBanner = document.querySelector('#dish-allergen-warning');
   const submitBtn = form?.querySelector('button[type="submit"]');
 
   const nut = estimateNutrition(i);
@@ -98,9 +168,38 @@ function dishDetailPage() {
   if (price) price.textContent = money(i.price);
   if (menuIdInput) menuIdInput.value = i.id;
 
+  // Kiểm tra xung đột dị ứng từ hồ sơ đã lưu của thực khách
+  if (allergenBanner) {
+    let avoidStr = '';
+    try {
+      const saved = JSON.parse(localStorage.getItem('menumind:dinerProfile') || '{}');
+      avoidStr = String(saved?.avoid || '').trim();
+    } catch {}
+    const hay = `${i.name || ''} ${i.description || ''} ${(i.tags || []).join(' ')}`;
+    const matched = avoidStr
+      .split(',')
+      .map(t => t.trim())
+      .filter(Boolean)
+      .filter(term => {
+        if (typeof normalizeViText === 'function' && normalizeViText(term) === 'cay' && Number(i.spicy || 0) > 0) return true;
+        return typeof matchesSearchText === 'function' ? matchesSearchText(hay, term) : hay.toLowerCase().includes(term.toLowerCase());
+      });
+    allergenBanner.innerHTML = matched.length
+      ? `<div class="notice-banner warning" role="alert" style="margin-bottom:14px;"><div><strong>⚠ Lưu ý thành phần bạn muốn tránh</strong><p>Món này có thể chứa “${escapeHtml(matched.join(', '))}” theo hồ sơ khẩu vị bạn đã lưu.</p></div></div>`
+      : '';
+  }
+
   if (noteInput && document.activeElement !== noteInput && typeof draftStore !== 'undefined') {
     const savedNote = draftStore.get(`dish-note:${i.id}`, '');
     if (savedNote && !noteInput.value) noteInput.value = savedNote;
+  }
+
+  if (quickNotesHost) {
+    const notes = getQuickNotesForDish(i);
+    quickNotesHost.innerHTML = notes
+      .map(n => `<button type="button" class="quick-note-chip" data-quick-note="${escapeHtml(n)}" aria-pressed="false">${escapeHtml(n)}</button>`)
+      .join('');
+    syncQuickNoteChipStates(quickNotesHost, noteInput?.value || '');
   }
 
   const currentQty = clampDishQty(qtyInput?.value || 1);
@@ -122,6 +221,7 @@ function dishDetailPage() {
     }
   }
 
+  renderComplementaryPairings(i, menuItems);
   if (typeof updateCartCount === 'function') updateCartCount();
 }
 
@@ -158,6 +258,36 @@ document.addEventListener('click', e => {
       q.value = String(clampDishQty((+q.value || 1) + +b.dataset.step));
       q.dispatchEvent(new Event('input', { bubbles: true }));
     }
+    return;
+  }
+  if (b.dataset.quickNote) {
+    const noteInput = document.querySelector('#dish-note');
+    if (!noteInput) return;
+    const token = b.dataset.quickNote;
+    const parts = noteInput.value.split(',').map(s => s.trim()).filter(Boolean);
+    const idx = parts.findIndex(s => s.toLowerCase() === token.toLowerCase());
+    if (idx >= 0) parts.splice(idx, 1);
+    else parts.push(token);
+    noteInput.value = parts.join(', ').slice(0, 120);
+    noteInput.dispatchEvent(new Event('input', { bubbles: true }));
+    syncQuickNoteChipStates(document.querySelector('#dish-quick-notes'), noteInput.value);
+    return;
+  }
+  if (b.dataset.quickPairAdd) {
+    const pairId = b.dataset.quickPairAdd;
+    if (typeof isBrowseOnlyMode === 'function' && isBrowseOnlyMode() && typeof showTablePickerDialog === 'function') {
+      showTablePickerDialog({
+        onSelect: () => {
+          if (typeof addToCart === 'function') addToCart(pairId, 1, '');
+          dishDetailPage();
+        }
+      });
+      return;
+    }
+    if (typeof addToCart === 'function') {
+      addToCart(pairId, 1, '');
+      dishDetailPage();
+    }
   }
 });
 
@@ -178,6 +308,7 @@ document.addEventListener('input', e => {
     if (menuId && typeof draftStore !== 'undefined') {
       draftStore.set(`dish-note:${menuId}`, e.target.value);
     }
+    syncQuickNoteChipStates(document.querySelector('#dish-quick-notes'), e.target.value);
   }
 });
 

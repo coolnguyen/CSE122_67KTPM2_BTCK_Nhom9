@@ -245,3 +245,62 @@
     justify-content: space-between;
   }
 }
+
+.pairings-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.pairing-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.pairing-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pairing-link > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pairing-link strong {
+  font-size: .9rem;
+}
+
+.pairing-link small {
+  color: var(--muted);
+  font-size: .76rem;
+}
+
+.pairing-emoji {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: var(--paper);
+  font-size: 1.4rem;
+  flex-shrink: 0;
+}
+
+.pairing-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 780px) {
+  .pairings-grid {
+    grid-template-columns: 1fr;
+  }
+}

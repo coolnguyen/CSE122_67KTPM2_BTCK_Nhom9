@@ -233,3 +233,177 @@
     border-block-end: 0;
   }
 }
+
+.kitchen-filter-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-block: 16px 12px;
+}
+
+.kitchen-filter-toolbar .search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  min-height: 40px;
+}
+
+.kitchen-filter-toolbar .search-field input {
+  border: 0;
+  background: transparent;
+  padding: 6px 0;
+  width: 100%;
+}
+
+.kitchen-filter-toolbar .search-field input:focus {
+  outline: none;
+  border: 0;
+  background: transparent;
+}
+
+.kitchen-allday-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-block: 12px 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.allday-title {
+  font-size: .78rem;
+  font-weight: 800;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.allday-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.allday-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .78rem;
+  cursor: pointer;
+}
+
+.allday-chip small {
+  color: var(--muted);
+  font-size: .72rem;
+}
+
+.allday-chip.active {
+  border-color: var(--leaf);
+  background: var(--leaf);
+  color: #ffffff;
+}
+
+.allday-chip.active small {
+  color: rgba(255, 255, 255, .86);
+}
+
+.kds-num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding-inline: 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: .7rem;
+  font-weight: 800;
+  vertical-align: middle;
+}
+
+.kds-items-list {
+  list-style: none;
+  padding: 0;
+}
+
+.kds-item-tick {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  font-size: .86rem;
+  cursor: pointer;
+}
+
+.kds-item-tick:hover {
+  background: var(--paper);
+}
+
+.kds-item-tick.is-done {
+  opacity: .68;
+  text-decoration: line-through;
+}
+
+.kds-check-box {
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  margin-top: 1px;
+  border: 1.5px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: #ffffff;
+  font-size: .72rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.kds-item-tick.is-done .kds-check-box {
+  border-color: var(--leaf);
+  background: var(--leaf);
+}
+
+.kds-item-voided {
+  padding: 4px 6px;
+  color: var(--danger);
+  font-size: .82rem;
+}
+
+.kds-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.kitchen-card.is-dish-highlighted {
+  border-color: var(--leaf);
+  box-shadow: 0 0 0 2px rgba(23, 107, 91, .2);
+}
+
+.kitchen-card.is-dish-dimmed {
+  opacity: .42;
+}

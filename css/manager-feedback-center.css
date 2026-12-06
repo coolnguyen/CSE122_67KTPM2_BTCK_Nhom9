@@ -607,3 +607,126 @@
   background: #334155;
   color: #f8fafc;
 }
+
+.feedback-triage-bar {
+  display: grid;
+  gap: 10px;
+  margin-block-end: 16px;
+}
+
+.triage-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.triage-tab {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: .78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.triage-tab.active {
+  background: var(--leaf);
+  border-color: var(--leaf);
+  color: #fff;
+}
+
+.feedback-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.feedback-search-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 200px;
+  padding-inline: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.feedback-search-field:focus-within {
+  border-color: var(--leaf);
+  box-shadow: 0 0 0 2px var(--focus-ring, rgba(20, 122, 102, 0.2));
+}
+
+.feedback-search-field input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 8px 4px;
+  color: var(--ink);
+  font-size: .86rem;
+}
+
+.feedback-search-field input:focus {
+  outline: 2px solid transparent;
+}
+
+#feedback-theme-filter {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: .82rem;
+}
+
+.feedback-item.urgent {
+  border-inline-start: 4px solid var(--danger, #dc2626);
+}
+
+.urgent-pill {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: .68rem;
+  font-weight: 700;
+  background: rgba(220, 38, 38, 0.12);
+  color: var(--danger, #dc2626);
+}
+
+[data-theme="dark"] .urgent-pill {
+  background: rgba(248, 113, 113, 0.2);
+  color: #fca5a5;
+}
+
+.feedback-empty-box {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+
+.ai-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.saved-insight-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.saved-insight-actions {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+}
+

@@ -59,19 +59,39 @@
   margin-top: 6px;
 }
 
+input.cart-inline-note,
 .cart-inline-note input {
+  width: 100%;
   padding: 7px 10px;
   font-size: .8rem;
+  margin-bottom: 4px;
+}
+
+.cart-item-alert {
+  color: var(--danger);
+  font-weight: 700;
 }
 
 .cart-qty-control {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+}
+
+.cart-qty-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
+}
+
+.cart-qty-stepper span {
+  min-width: 24px;
+  text-align: center;
+  font-weight: 800;
+  font-size: .9rem;
 }
 
 .cart-qty-control button {
@@ -86,6 +106,7 @@
   color: var(--ink);
   font-size: 1rem;
   font-weight: 800;
+  cursor: pointer;
 }
 
 .cart-qty-control button:hover:not(:disabled) {
@@ -243,7 +264,7 @@
 @media (max-width: 640px) {
   .cart-row {
     grid-template-columns: 58px minmax(0, 1fr);
-    gap: 10px;
+    gap: 10px 12px;
   }
 
   .mini-food {
@@ -252,12 +273,14 @@
   }
 
   .cart-qty-control {
-    grid-column: 1 / 2;
+    grid-column: 1 / -1;
     justify-self: start;
   }
 
   .cart-row>strong {
-    grid-column: 2 / -1;
+    grid-column: 1 / -1;
+    justify-self: end;
+    margin-top: -38px;
     align-self: center;
     font-size: .95rem;
   }
